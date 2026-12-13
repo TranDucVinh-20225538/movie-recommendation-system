@@ -292,6 +292,18 @@ class ContentTFIDF:
         self.TT_ = self.T_.T.tocsr()
         return self
 
+    def recommend_rows(self, rows: csr_matrix, k: int = 20, batch: int = 500) -> np.ndarray:
+        """Binary-feedback version for strong generalization: profile = mean TF-IDF of the user's fold-in items."""
+        out = np.full((rows.shape[0], k), -1, dtype=np.int32)
+        for a in range(0, rows.shape[0], batch):
+            blk = rows[a : a + batch]
+            cnt = np.asarray(blk.sum(axis=1)).ravel()
+            scores = np.asarray(((blk @ self.T_) @ self.TT_).todense(), dtype=np.float32)
+            top = top_k_from_scores(scores, blk, k, min_score=0.0)
+            top[cnt <= 0] = -1
+            out[a : a + batch] = top
+        return out
+
     def recommend(self, users: np.ndarray, train: csr_matrix, k: int = 20, batch: int = 500) -> np.ndarray:
         out = np.full((len(users), k), -1, dtype=np.int32)
         thr = config.HIGH_RATING_THRESHOLD

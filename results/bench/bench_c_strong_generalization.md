@@ -6,6 +6,7 @@
 | ItemKNN (cosine, all items) | 0.2791 | 0.3775 | 0.2813 |
 | EASE (lambda=1000.0) | 0.3812 | 0.5027 | 0.3759 |
 | ALS / iALS (implicit, f=128, alpha=20.0, reg=1.0) | 0.3513 | 0.4869 | 0.3408 |
+| Content TF-IDF (genres, overview, keywords, cast, director) | 0.0502 | 0.0722 | 0.0582 |
 | PUBLISHED Popularity (EASE/Mult-VAE protocol, ML-20M) | 0.1620 |  | 0.1910 |
 | PUBLISHED EASE (Steck 2019, ML-20M) | 0.3910 | 0.5210 | 0.4200 |
 | PUBLISHED Mult-VAE^PR (Liang 2018, ML-20M) | 0.3950 | 0.5370 | 0.4260 |

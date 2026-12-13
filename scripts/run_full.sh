@@ -1,16 +1,24 @@
 #!/usr/bin/env bash
 # One-command runner for the FULL-dataset mode (ratings.csv, ~26M ratings).
 #
-#   bash scripts/run_full.sh                 # download (if needed) + Exp1 + Exp2 -> results/full/
-#   THREADS=2 bash scripts/run_full.sh       # fewer CPU threads (default 4)
-#   bash scripts/run_full.sh --exp 1         # extra flags go to: python -m src.full.run_full --help
-#   bash scripts/run_full.sh --user-frac 0.05 --out results/full_sample   # quick smoke test
+#   bash scripts/run_full.sh                  # download if needed -> Exp1 + Exp2 -> Top-K (strong generalization) + benchmarks
+#   bash scripts/run_full.sh --only bench     # just the strong-generalization Top-K + published-results comparison
+#   THREADS=2 bash scripts/run_full.sh        # fewer CPU threads (default 4)
+#   bash scripts/run_full.sh --only exp --exp 1   # extra flags go to: python -m src.full.run_full --help
+#   bash scripts/run_full.sh --user-frac 0.05 --out results/full_sample --skip-bench   # quick smoke test
 #
-# Which parts run (default: everything = Exp1 incl. new models + Exp2 + benchmarks):
-#   --only new       only the NEW models (ALS_tuned, SVD_topk_filtered, EASE, ItemKNN_all; results in
-#                    results/full/exp1_new_results.*, does not touch exp1_results.*) + benchmarks. Skips Exp2.
-#   --only exp       Exp1 + Exp2, no benchmarks          --only bench   only the paper-comparable benchmarks
-#   --skip-bench     like default but without benchmarks; --bench-args "--parts a b" passes flags to run_benchmarks
+# What it produces (results/full/ = project results, results/bench/ = comparison with published results):
+#   Exp1  rating prediction (per-user temporal split)            -> results/full/exp1_results.*  (python -m src.full.run_full)
+#   Exp1  Top-K, STRONG GENERALIZATION (paper protocol)          -> results/full/exp1_topk_strong_results.*  (benchmark part c)
+#   Exp2  data-size effect (temporal split, subsample modes)     -> results/full/exp2_*_results.*
+#   Comparison with published results (A,B,C)                    -> results/bench/*.md
+#
+# Which parts run (default: Exp1 + Exp2 first, then benchmarks incl. the strong-generalization Top-K table):
+#   --only bench      only the benchmarks (part A/B/C; C also writes exp1_topk_strong_results.*)   (bash scripts/run_bench.sh)
+#   --only new        only the NEW temporal models (ALS_tuned, SVD_topk_filtered, EASE, ItemKNN_all ->
+#                     results/full/exp1_new_results.*; Exp2 skipped, exp1_results.* untouched) + benchmarks
+#   --only exp        Exp1 + Exp2 on the temporal split only, no benchmarks      --skip-bench   same
+#   --bench-args "--parts c"   extra flags for run_benchmarks (e.g. --svdpp for Surprise SVD++, --tune)
 #
 # Written for macOS (bash 3.2, Apple Silicon) and Linux. Methods run one at a time, the process
 # runs at low priority (nice 10) and, on macOS, under caffeinate so the Mac does not sleep.
@@ -65,15 +73,16 @@ mkdir -p results/full results/bench
 RUNNER=""
 if command -v caffeinate >/dev/null 2>&1; then RUNNER="caffeinate -i"; fi
 START=$(date +%s)
+if [ "$ONLY" = "exp" ]; then BENCH=0; fi
 if [ "$ONLY" = "all" ] || [ "$ONLY" = "exp" ] || [ "$ONLY" = "new" ]; then
+  echo "== 1. Exp1 (rating prediction) + Exp2 on the per-user temporal split (results/full/) =="
   PYONLY=""
   if [ "$ONLY" = "new" ]; then PYONLY="--only new"; fi
   # shellcheck disable=SC2086
   $RUNNER nice -n 10 python -m src.full.run_full --threads "$THREADS" $PYONLY $ARGS_STR 2>&1 | tee results/full/run_full_$ONLY.log
 fi
-if [ "$ONLY" = "exp" ]; then BENCH=0; fi
 if [ "$BENCH" = "1" ] || [ "$ONLY" = "bench" ]; then
-  echo "== benchmarks (paper-comparable protocols) =="
+  echo "== 2. Exp1 Top-K (strong generalization) + comparison with published results (results/full, results/bench) =="
   # shellcheck disable=SC2086
   $RUNNER nice -n 10 python -m src.experiment.run_benchmarks --threads "$THREADS" $BENCH_ARGS 2>&1 | tee results/bench/run_bench.log
 fi

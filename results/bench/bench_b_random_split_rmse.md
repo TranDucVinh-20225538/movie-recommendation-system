@@ -3,9 +3,9 @@
 | method | RMSE | MAE | train s | dataset |
 | --- | --- | --- | --- | --- |
 | GlobalMean | 1.0651 | 0.8467 |  | ours (~26M ML) |
-| UserItemBias | 0.8860 | 0.6773 | 0.9000 | ours (~26M ML) |
-| SVD / biased MF (numba SGD), 64 factors, reg 0.01 | 0.7877 | 0.5962 | 89.6000 | ours (~26M ML) |
-| SVD / biased MF (numba SGD), 128 factors, reg 0.02 | 0.7888 | 0.5985 | 162.6000 | ours (~26M ML) |
+| UserItemBias | 0.8860 | 0.6773 | 1.5000 | ours (~26M ML) |
+| SVD / biased MF (numba SGD), 64 factors, reg 0.01 | 0.7877 | 0.5962 | 98.2000 | ours (~26M ML) |
+| SVD / biased MF (numba SGD), 128 factors, reg 0.02 | 0.7888 | 0.5985 | 141.6000 | ours (~26M ML) |
 | PUBLISHED: SGD MF (Rendle et al. 2019, ML-10M, 90:10) | 0.7720 |  |  | ML-10M |
 | PUBLISHED: Bayesian MF (Rendle et al. 2019, ML-10M, 90:10) | 0.7633 |  |  | ML-10M |
 | PUBLISHED: best result reported there (ML-10M, 90:10) | 0.7485 |  |  | ML-10M |

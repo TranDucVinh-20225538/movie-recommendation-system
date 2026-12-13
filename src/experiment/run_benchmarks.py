@@ -37,6 +37,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--tune", action="store_true", help="ignore cached tuned params and tune again (slow)")
     p.add_argument("--params", default=str(config.RESULTS_DIR / "tuned_params_bench.json"))
     p.add_argument("--user-frac", type=float, default=None, help="SMOKE TEST: random fraction of users for parts b/c")
+    p.add_argument("--exp1-out", default=str(config.FULL_RESULTS_DIR), help="where part c also writes the Exp1 Top-K table (strong generalization)")
     p.add_argument("--svdpp", action="store_true", help="part a: also run Surprise SVD++ (slow, needs scikit-surprise)")
     p.add_argument("--no-surprise", action="store_true", help="part a: skip Surprise even if installed")
     p.add_argument("--seed", type=int, default=config.RANDOM_SEED)
@@ -232,6 +233,25 @@ def part_b(args, out: Path, params: dict, log) -> None:
         log(f"[b] SVD {d}: RMSE {rows[-1][1]:.4f}")
         del mf
         gc.collect()
+    # data-size effect (Exp2, paper protocol): random x% of the training ratings, same 10% test set
+    key = np.random.default_rng(args.seed + 1).random(n)
+    scal = []
+    for frac in (0.10, 0.25, 0.50, 1.00):
+        sub = tr_full if frac >= 1.0 else (tr_full & (key < frac))
+        t0 = time.time()
+        bm = M.UserItemBias().fit(u[sub], i[sub], r[sub], nu, ni)
+        b_rmse, b_mae = rm(te, bm)
+        t0 = time.time()
+        mf = M.BiasedMF(64, reg=pb["reg_64"], log=lambda s: None).fit(u[sub], i[sub], r[sub], nu, ni)
+        sec = time.time() - t0
+        s_rmse, s_mae = rm(te, mf)
+        scal.append([f"{int(frac * 100)}%", int(sub.sum()), b_rmse, b_mae, s_rmse, s_mae, round(sec, 1)])
+        log(f"[b] scaling {frac:.0%}: bias RMSE {b_rmse:.4f}, SVD64 RMSE {s_rmse:.4f} ({sec:.0f}s)")
+        del mf, sub
+        gc.collect()
+    md_s = "# Benchmark B2 — data-size effect (random x% of training ratings, same 10% test set)\n\n"
+    md_s += md_table(["train ratings", "n", "UserItemBias RMSE", "UserItemBias MAE", "SVD-64 RMSE", "SVD-64 MAE", "SVD train s"], scal)
+    (out / "bench_b2_scaling_rmse.md").write_text(md_s)
     ref = [
         ["PUBLISHED: SGD MF (Rendle et al. 2019, ML-10M, 90:10)", 0.7720, None, None, "ML-10M"],
         ["PUBLISHED: Bayesian MF (Rendle et al. 2019, ML-10M, 90:10)", 0.7633, None, None, "ML-10M"],
@@ -269,6 +289,15 @@ def liang_metrics(rec, heldout):
     out = {}
     for k in (20, 50):
         out[f"Recall@{k}"] = float((hits[:, :k].sum(1) / np.minimum(k, nh)).mean())
+    # proposal metrics (K = 5, 10, 20): Precision = hits/K, Recall = hits/|target|, NDCG with ideal DCG over min(K,|target|)
+    ideal_cum = np.cumsum(disc)
+    for k in (5, 10, 20):
+        h = hits[:, :k]
+        nhit = h.sum(1)
+        out[f"P@{k}"] = float((nhit / k).mean())
+        out[f"R@{k}"] = float((nhit / nh).mean())
+        out[f"NDCG@{k}"] = float(((h * disc[:k]).sum(1) / ideal_cum[np.minimum(nh, k) - 1]).mean())
+    out["n_eval_users"] = int(n)
     dcg = (hits[:, :100] * disc[:100]).sum(1)
     idcg = np.cumsum(disc[:100])[np.minimum(nh, 100) - 1]
     out["NDCG@100"] = float((dcg / idcg).mean())
@@ -443,6 +472,55 @@ def part_c(args, out: Path, params: dict, log) -> None:
     del m
     gc.collect()
 
+    # ---- Content TF-IDF (movie text via links.csv); profile = mean TF-IDF of the fold-in items
+    try:
+        from src.full.data import load_content_table
+
+        ct = load_content_table(Path(args.raw_dir))
+        text_by_movie = dict(zip(ct["movieId"].astype(int), ct["text"].fillna("").astype(str)))
+        item_text = [text_by_movie.get(int(mv), "") for mv in vocab]
+        t0 = time.time()
+        cb = M.ContentTFIDF().fit(item_text)
+        timing["ContentTFIDF"] = time.time() - t0
+        results["Content TF-IDF (genres, overview, keywords, cast, director)"] = liang_metrics(cb.recommend_rows(test_in, 100), test_out)
+        del cb
+    except Exception as exc:  # content files missing -> keep the rest
+        log(f"[c] content-based skipped: {exc!r}")
+
+    # ---- data-size effect (Exp2, paper protocol): random x% of the TRAINING USERS, same test users
+    sc_rows = []
+    sub_rng = np.random.default_rng(args.seed + 2)
+    user_order = sub_rng.permutation(train.shape[0])
+    for frac in (0.10, 0.25, 0.50, 1.00):
+        idx = np.sort(user_order[: int(train.shape[0] * frac)])
+        sub = train[idx]
+        row = {"frac": f"{int(frac * 100)}%", "train_users": int(len(idx)), "nnz": int(sub.nnz)}
+        t0 = time.time()
+        pop_s = M.Popular().fit(sub.indices, V)
+        row["Popular"] = liang_metrics(pop_s.recommend(np.arange(test_in.shape[0]), test_in, 100), test_out)["NDCG@100"]
+        t0 = time.time()
+        m = M.ImplicitALSFull(pa["factors"], pa["reg"], max(pa["iterations"], 20), pa["alpha"], args.threads, conf="binary").fit(sub)
+        row["ALS_s"] = round(time.time() - t0, 1)
+        row["ALS"] = liang_metrics(m.recommend_foldin(test_in, 100), test_out)["NDCG@100"]
+        del m
+        t0 = time.time()
+        Gs = X.gram_sparse(sub)
+        e = X.EASE(pc["ease_lambda"]).fit_gram(Gs, copy=False)
+        del Gs
+        row["EASE_s"] = round(time.time() - t0, 1)
+        row["EASE"] = liang_metrics(e.recommend(test_in, 100), test_out)["NDCG@100"]
+        del e, sub
+        gc.collect()
+        sc_rows.append(row)
+        log(f"[c] scaling {row}")
+    md_sc = "# Benchmark C2 — data-size effect, strong generalization (NDCG@100 vs. fraction of training users)\n\n"
+    md_sc += md_table(
+        ["train users", "#users", "#interactions", "Popular", "ALS (tuned)", "EASE", "ALS train s", "EASE train s (incl. Gram)"],
+        [[r_["frac"], r_["train_users"], r_["nnz"], r_["Popular"], r_["ALS"], r_["EASE"], r_["ALS_s"], r_["EASE_s"]] for r_ in sc_rows],
+    )
+    md_sc += "\nSame validation-tuned hyper-parameters at every size; the same 10,000 held-out test users; item vocabulary fixed.\n"
+    (out / "bench_c2_scaling.md").write_text(md_sc)
+
     published = [
         ["PUBLISHED Popularity (EASE/Mult-VAE protocol, ML-20M)", 0.162, None, 0.191],
         ["PUBLISHED EASE (Steck 2019, ML-20M)", 0.391, 0.521, 0.420],
@@ -451,6 +529,29 @@ def part_c(args, out: Path, params: dict, log) -> None:
         ["PUBLISHED RecVAE (Shenbin 2020, ML-20M)", 0.414, 0.553, 0.442],
     ]
     rows = [[k, v["Recall@20"], v["Recall@50"], v["NDCG@100"]] for k, v in results.items()]
+    # ---- Exp1 Top-K table (primary Top-K evaluation of the project = strong generalization)
+    import pandas as pd
+
+    tmap = {"Popular": 0.0, "ItemKNN": timing.get("ItemKNN", 0) + timing.get("gram", 0), "EASE": timing.get("EASE"), "ALS": timing.get("ALS"), "Content": timing.get("ContentTFIDF")}
+    erows = []
+    for name, v in results.items():
+        ts = next((t for key, t in tmap.items() if name.startswith(key)), None)
+        erows.append({"method": name, **v, "train_seconds": None if ts is None else round(ts, 1)})
+    edf = pd.DataFrame(erows)
+    e_out = Path(args.exp1_out)
+    e_out.mkdir(parents=True, exist_ok=True)
+    edf.to_csv(e_out / "exp1_topk_strong_results.csv", index=False)
+    cols = ["method", "P@5", "R@5", "NDCG@5", "P@10", "R@10", "NDCG@10", "P@20", "R@20", "NDCG@20", "Recall@20", "Recall@50", "NDCG@100", "train_seconds", "n_eval_users"]
+    emd = "## Exp1 Top-K — strong generalization (held-out users, random 80% fold-in / 20% target; Liang/Steck protocol)\n\n"
+    emd += md_table([c.replace("Recall@20", "Recall@20 (Liang)").replace("Recall@50", "Recall@50 (Liang)") for c in cols], [[r_.get(c) if not (isinstance(r_.get(c), float) and r_.get(c) != r_.get(c)) else None for c in cols] for r_ in erows])
+    emd += (
+        f"\n{len(test_users):,} test users never seen in training ({len(val_users):,} validation users for tuning), "
+        f"{V:,}-item vocabulary, ratings >= 4 binarized. P@K = hits/K, R@K = hits/|target|, NDCG@K ideal DCG over min(K,|target|) (proposal metrics); "
+        "'Liang' columns use Recall normalized by min(k,|target|) and NDCG@100, as in the Mult-VAE/EASE papers. "
+        f"Tuned parameters: {json.dumps(pc)}. Comparison with published numbers: results/bench/bench_c_strong_generalization.md\n"
+    )
+    (e_out / "exp1_topk_strong_results.md").write_text(emd)
+
     md = "# Benchmark C — strong-generalization Top-K (Liang et al. 2018 / Steck 2019 protocol)\n\n"
     md += md_table(["method", "Recall@20", "Recall@50", "NDCG@100"], rows + published)
     md += (

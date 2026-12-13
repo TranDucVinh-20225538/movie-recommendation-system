@@ -387,77 +387,156 @@ High-rating variant: see `*_rel4` columns in CSV (658 users with ≥1 relevant t
 
 ## Full dataset (ratings.csv, ~26M ratings)
 
-A second mode runs the same comparison on the **full** `ratings.csv` (26,024,289 ratings, 270,896 users, 45,115 movies). It lives in `src/full/` and writes to **`results/full/`**; the `ratings_small` code and results above are untouched. (`results/full_sample/` is only a smoke test on a 10% user sample.)
+The same project run on the **full** `ratings.csv` (26,024,289 ratings, 270,896 users, 45,115 movies). Code: `src/full/`, `src/experiment/run_benchmarks.py`; project results go to **`results/full/`**, the comparison with published work to **`results/bench/`**. The `ratings_small` code and results above are untouched. The structure is the same as before: **Exp1** (method comparison) and **Exp2** (effect of training-set size). Two evaluation settings are used:
+
+| Part | Protocol |
+|------|----------|
+| Exp1 rating prediction (RMSE, MAE) | per-user temporal 80/20 split (as in the small-data experiments) |
+| **Exp1 Top-K (P/R/NDCG@K)** | **strong generalization, as in the Mult-VAE / EASE papers**: held-out users, random 80% of their items as fold-in, 20% as target, so the numbers are comparable with published ones (details below) |
+| Exp2 (train-size effect) | per-user temporal split, subsample of each user's train history |
+| Comparison with published results | benchmarks A/B/C (below) |
 
 ### How to run (one command)
 
 ```bash
-bash scripts/run_full.sh                    # venv + deps + download if missing + Exp1 + Exp2 -> results/full/
+bash scripts/run_full.sh                    # (data download if needed) Exp1 + Exp2 on the temporal split, then Top-K strong generalization + benchmarks
 THREADS=2 bash scripts/run_full.sh          # fewer CPU threads (default 4)
-bash scripts/run_full.sh --exp 1            # only Exp1   (all flags: python -m src.full.run_full --help)
-bash scripts/run_full.sh --user-frac 0.1 --out results/full_sample    # quick smoke test
+bash scripts/run_full.sh --only new         # only the new models (see below) + the Top-K/benchmark part; skips Exp2
+bash scripts/run_full.sh --only bench       # only: Exp1 Top-K (strong generalization) + comparison with published results
+bash scripts/run_full.sh --skip-bench       # only Exp1/Exp2 on the temporal split
+bash scripts/run_full.sh --only bench --bench-args "--svdpp"   # + scikit-surprise SVD++ on ratings_small (slow; needs scikit-surprise)
 # equivalent entry points:
-python -m src.experiment.run_exp1 --dataset full      # (small is the default)
-python -m src.experiment.run_exp2 --dataset full
+python -m src.experiment.run_exp1 --dataset full     # (small is the default)    python -m src.experiment.run_exp2 --dataset full
+python -m src.full.tune                               # re-tune ALS / EASE / item-kNN / SVD ranking -> results/tuned_params_full.json
 python scripts/download_data.py --source huggingface --full   # ratings.csv (710 MB) + links.csv
 ```
 
-The script skips the download when the CSVs already exist in `data/raw/`, runs with `nice -n 10` (and `caffeinate` on macOS), and runs methods one at a time. Works on macOS (Apple Silicon) and Linux; needs `implicit` and `numba` (both ship wheels; if `implicit` must compile on macOS: `brew install libomp`).
+Runs at `nice 10` (and under `caffeinate` on macOS), methods one at a time, 4 threads by default. Needs `implicit` and `numba` (wheels for macOS arm64; if `implicit` has to compile: `brew install libomp`). `scikit-surprise` is optional (only for the Surprise rows of benchmark A). Hyper-parameters are tuned on validation data only and stored in `results/tuned_params_full.json` (temporal Exp1/Exp2) and `results/tuned_params_bench.json` (strong generalization, RMSE benchmark), so a run does not re-tune (`--tune` / `python -m src.full.tune` re-tunes).
 
-### Preprocessing / split (differences from small mode)
-
-- `ratings.csv` is streamed in chunks into flat `int32/float32` numpy arrays (no per-rating Python objects); loading peaks at ~1.7 GB.
-- Iterative filter: users with **< 20** ratings and movies with **< 20** ratings are removed until stable (small mode uses 5/5).
-- Same per-user temporal 80/20 split; test restricted to train items ("warm"). Content TF-IDF uses the full `links.csv` for movieId -> tmdbId.
-- Top-K: **10,000 randomly sampled test users** (seed 42); ground truth = first up-to-10 test movies in time order; K = 5, 10, 20. RMSE/MAE use **all** warm test rows.
-- Hyper-parameters are reused from `results/tuned_params.json` (SVD dim 64, ALS dim 64, alpha 12, 20 iterations, reg 0.08). No retuning.
-
-Counts (measured with the loader on the real file):
+### Data and temporal split (Exp1 rating prediction, Exp2)
 
 | Stage | Ratings | Users | Movies |
 |-------|--------:|------:|-------:|
 | Raw `ratings.csv` | 26,024,289 | 270,896 | 45,115 |
 | After filter (>= 20 / user, >= 20 / movie) | 24,709,996 | 166,317 | 16,705 |
-| Train (80% per user) | 19,702,542 | 166,317 | 16,705 |
-| Warm test (20% per user) | 5,007,454 | 166,317 | - |
+| Train (first 80% of each user) | 19,702,542 | 166,317 | 16,705 |
+| Warm test (last 20% of each user) | 5,007,454 | 166,317 | - |
 
-### Methods on the full data
+Compact numpy arrays (int32/float32), no per-rating Python objects; loading peaks at 1.7 GB. RMSE/MAE use all 5.0M test rows.
 
-| Method | Status | Notes |
-|--------|--------|-------|
-| GlobalMean, UserItemBias | run | same shrunk-bias formula, vectorized |
-| Popular | run | Top-K |
-| ALS | run | `implicit`, confidence 1 + alpha * rating, float32, `num_threads` = `--threads` |
-| SVD (biased MF) | run | The pure-Python SGD of `src/models/svd.py` is far too slow for ~20M ratings, so full mode uses a **numba SGD biased-MF** (`src/full/models.py`, serial = deterministic, 20 epochs, lr 0.007 x 0.93/epoch, reg 0.02). RMSE/MAE + Top-K (`SVD_topk`) |
-| Item-kNN | run, **restricted** | exact cosine on the **5,000 most popular** train movies (chunked dense products), recommends only among them (`--knn-items`) |
-| Content TF-IDF | run | rating-weighted profiles, built only for the evaluated users |
-| User-kNN | **skipped** | needs a ~166k x 166k user-user similarity (~110 GB dense) |
-| Exp2 | run | 10/25/50/100% of each user's train history for UserItemBias, Popular, ALS, SVD; train times recorded (100% row reuses Exp1) |
+### Exp1 — rating prediction (temporal split; run on the Mac)
 
-Item-kNN rating prediction and the `_rel4` Top-K variant are not computed in full mode.
+| Method | RMSE | MAE |
+|--------|-----:|----:|
+| GlobalMean | 1.055 | 0.830 |
+| UserItemBias | 0.887 | 0.675 |
+| SVD (biased MF, numba SGD, 64 factors, 20 epochs) | **0.804** | **0.607** |
+
+(The pure-Python SGD of `src/models/svd.py` is far too slow for ~20M ratings, so the full mode uses a numba SGD biased-MF; `src/full/models.py`.) User-kNN is skipped on the full data (a 166k x 166k user-user similarity does not fit in RAM).
+
+### Exp1 — Top-K recommendation, strong generalization (paper protocol)
+
+Protocol of Liang et al. 2018 (Mult-VAE) and Steck 2019 (EASE) on the full `ratings.csv`: ratings >= 4 are positives, users with >= 5 positives, 10,000 validation + 10,000 test users are **held out** (never seen in training; item vocabulary = items with >= 20 positives among training users, capped at 17,000). For every held-out user a random 80% of the items is the fold-in history (models see only this), the other 20% is the target; fold-in items are never recommended. P@K = hits/K, R@K = hits/|target|, NDCG@K with ideal DCG over min(K,|target|) (the proposal metrics); the "(Liang)" columns are Recall@20/50 normalized by min(k,|target|) and NDCG@100 exactly as in the papers. Hyper-parameters are tuned on the validation users. *Numbers below were produced on the development box (8 CPUs) with exactly the code and seeds of `run_full.sh`; the Mac run regenerates `results/full/exp1_topk_strong_results.*`.*
+
+| method | P@5 | R@5 | NDCG@5 | P@10 | R@10 | NDCG@10 | P@20 | R@20 | NDCG@20 | Recall@20 (Liang) | Recall@50 (Liang) | NDCG@100 | train_seconds | n_eval_users |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Popular | 0.092 | 0.058 | 0.111 | 0.076 | 0.090 | 0.111 | 0.061 | 0.143 | 0.120 | 0.157 | 0.232 | 0.167 | 0.000 | 9986 |
+| ItemKNN (cosine, all items) | 0.169 | 0.124 | 0.212 | 0.133 | 0.184 | 0.211 | 0.100 | 0.258 | 0.222 | 0.279 | 0.378 | 0.281 | 32.900 | 9986 |
+| EASE (lambda=1000.0) | 0.239 | 0.170 | 0.296 | 0.188 | 0.251 | 0.293 | 0.143 | 0.351 | 0.306 | 0.381 | 0.503 | 0.376 | 37.000 | 9986 |
+| ALS / iALS (implicit, f=128, alpha=20.0, reg=1.0) | 0.179 | 0.154 | 0.225 | 0.149 | 0.232 | 0.238 | 0.117 | 0.331 | 0.261 | 0.351 | 0.487 | 0.341 | 27.200 | 9986 |
+| Content TF-IDF (genres, overview, keywords, cast, director) | 0.031 | 0.024 | 0.041 | 0.024 | 0.034 | 0.040 | 0.018 | 0.047 | 0.042 | 0.050 | 0.072 | 0.058 | 0.900 | 9986 |
+
+Observations: every personalized method beats Popular by a large margin; **EASE is best**, tuned iALS second, item-kNN third; Content TF-IDF is weak (movie text only). SVD (biased MF) is a rating model and has no fold-in for unseen users, so it is not part of this table; its ranking quality is only measured in the temporal setting below.
+
+### Exp1 — Top-K on the temporal split (secondary, harder realistic setting)
+
+Same split as the rating experiment (users seen in training, predict their **next** movies; 10,000 sampled test users; ground truth = next 10 test movies). Popular / ALS(small-data params) / ItemKNN(top 5,000) / SVD / Content were run on the Mac; the new rows (tuned ALS, EASE, item-kNN over all items, filtered SVD ranking) on the box.
+
+| Method | P@10 | R@10 | NDCG@10 |
+|--------|-----:|-----:|--------:|
+| Popular | 0.039 | 0.047 | 0.046 |
+| ALS (params tuned on ratings_small) | 0.054 | 0.067 | 0.062 |
+| ItemKNN (top 5,000 items) | 0.063 | 0.076 | 0.075 |
+| SVD ranking (unfiltered) | 0.012 | 0.014 | 0.014 |
+| Content TF-IDF | 0.011 | 0.013 | 0.014 |
+| **New:** ALS_tuned (64 factors, alpha 0.3, reg 0.1, rating confidence) | 0.069 | 0.084 | 0.079 |
+| **New:** EASE (lambda 1000) | 0.072 | 0.088 | **0.084** |
+| **New:** ItemKNN over all 16,705 items | 0.063 | 0.076 | 0.075 |
+| **New:** SVD ranking, filtered/blended with log-popularity | 0.040 | 0.049 | 0.049 |
+
+SVD_topk_filtered ranks only items with >= N train ratings and blends in log-popularity (N and the blend weight tuned on a validation split; the tuning picked N=0 with a strong popularity blend, i.e. SVD only re-orders a popularity ranking).
+
+### New methods and tuning (all tuned on validation data, never on test)
+
+- **EASE** (Steck 2019): closed-form item-item autoencoder on the binarized train matrix; Gram matrix built sparsely, inverted in float32 in place; lambda tuned in {100 ... 10,000}. Biggest Top-K gain.
+- **ALS (implicit)**: staged grid over factors, alpha, reg, confidence mode (rating / binary / BM25) and iterations on a validation world built from the train set (last 20% of each user's train items as target, 30,000-user sample). Best: low alpha. The tuned parameters are in `results/tuned_params_full.json`.
+- **Item-kNN** over all items with the neighbour count tuned (all neighbours won); **SVD ranking** filter/blend as above.
+
+### Exp2 — effect of training-set size (temporal split, run on the Mac for `first`)
+
+Exp2 uses x% of every user's train history (10/25/50/100%), same test set. The original variant takes the **oldest** x% (`first`). This is **not a bug but a time gap**: with only the oldest 10% of a user's history, the test items are far in the future of the training data, so models that personalize on old taste fall behind Popular (e.g. ALS 0.013 vs Popular 0.026 NDCG@10 at 10%). We verified on a 10% user sample that taking the **most recent** x% (`last`) or random x% removes the effect. `run_full.sh` therefore runs `first` (original) **and** `last`:
+
+| Train fraction | UserItemBias RMSE | SVD RMSE | Popular NDCG@10 | ALS NDCG@10 (`first`, Mac) | ALS NDCG@10 (`last`, box) | ALS_tuned NDCG@10 (`last`, box) |
+|---|---:|---:|---:|---:|---:|---:|
+| 10% | 0.974 | 0.951 | 0.026 | 0.013 | 0.080 | 0.070 |
+| 25% | 0.943 | 0.912 | 0.029 | 0.018 | 0.073 | 0.078 |
+| 50% | 0.918 | 0.866 | 0.035 | 0.026 | 0.061 | 0.070 |
+| 100% | 0.887 | 0.804 | 0.046 | 0.062 | 0.062 | 0.079 |
+
+(RMSE and Popular columns from the Mac `first` run.) With the most recent history, ALS beats Popular at every size and 10% of the *latest* ratings is already about as good as all of them, while for rating prediction (RMSE) more data keeps helping. Plots: `results/full/exp2_*_plots.png`. Strong-generalization scaling (fraction of training **users**) and SVD scaling (fraction of training **ratings**) are in `results/bench/bench_c2_scaling.md` and `bench_b2_scaling_rmse.md`.
+
+### Comparison with published results (extra; `results/bench/`)
+
+Datasets differ from the papers (ours: ~26M-rating MovieLens-derived file; theirs ML-20M / ML-10M / `ratings_small`), so these are context, not a leaderboard; published numbers are copied from the papers / notebooks (links under each table). Values below: box run; the Mac run regenerates the files.
+
+**A. `ratings_small`, random 5-fold CV, RMSE** (source: [Kaggle notebook by rounakbanik](https://www.kaggle.com/code/rounakbanik/movie-recommender-systems), Surprise SVD 0.8963; second notebook 0.8976)
+
+| method | RMSE (mean) | RMSE (std) | MAE (mean) | MAE (std) |
+| --- | --- | --- | --- | --- |
+| GlobalMean | 1.058 | 0.007 | 0.850 | 0.005 |
+| UserItemBias | 0.898 | 0.005 | 0.689 | 0.003 |
+| SVD (ours, numba; Surprise-default settings) | 0.898 | 0.004 | 0.691 | 0.002 |
+| scikit-surprise SVD (defaults) | 0.897 | 0.003 | 0.691 | 0.003 |
+| scikit-surprise SVD++ (defaults) | 0.886 | 0.005 | 0.679 | 0.004 |
+| PUBLISHED: Surprise SVD, rounakbanik Kaggle notebook (ratings_small, 5-fold) | 0.896 |  |  |  |
+| PUBLISHED: Surprise SVD, ibtesama Kaggle notebook (ratings_small, 5-fold) | 0.898 |  |  |  |
+
+Our numba SVD with Surprise-default settings reproduces Surprise's SVD (0.898 vs 0.897) and the published 0.896/0.898, which validates the MF implementation used everywhere else.
+
+**B. Full ratings, random 90:10 split, RMSE** (source: Rendle et al. 2019, [arXiv:1905.01395](https://arxiv.org/abs/1905.01395), MovieLens-10M)
+
+| method | RMSE | MAE | train s | dataset |
+| --- | --- | --- | --- | --- |
+| GlobalMean | 1.065 | 0.847 |  | ours (~26M ML) |
+| UserItemBias | 0.886 | 0.677 | 1.500 | ours (~26M ML) |
+| SVD / biased MF (numba SGD), 64 factors, reg 0.01 | 0.788 | 0.596 | 98.200 | ours (~26M ML) |
+| SVD / biased MF (numba SGD), 128 factors, reg 0.02 | 0.789 | 0.599 | 141.600 | ours (~26M ML) |
+| PUBLISHED: SGD MF (Rendle et al. 2019, ML-10M, 90:10) | 0.772 |  |  | ML-10M |
+| PUBLISHED: Bayesian MF (Rendle et al. 2019, ML-10M, 90:10) | 0.763 |  |  | ML-10M |
+| PUBLISHED: best result reported there (ML-10M, 90:10) | 0.749 |  |  | ML-10M |
+
+Our untuned-ish SGD MF (20 epochs, short regularization grid) is within ~0.015 RMSE of the *heavily tuned* SGD-MF baseline of Rendle et al. on a different, larger and sparser dataset; their best (0.7485) uses far more elaborate models and tuning.
+
+**C. Strong-generalization Top-K, Recall@20 / Recall@50 / NDCG@100** (sources: EASE [arXiv:1905.03375](https://arxiv.org/abs/1905.03375), Mult-VAE [arXiv:1802.05814](https://arxiv.org/abs/1802.05814), iALS revisited [arXiv:2110.14037](https://arxiv.org/abs/2110.14037), RecVAE [arXiv:1912.11160](https://arxiv.org/abs/1912.11160); ML-20M)
+
+| method | Recall@20 | Recall@50 | NDCG@100 |
+| --- | --- | --- | --- |
+| Popular | 0.157 | 0.232 | 0.167 |
+| ItemKNN (cosine, all items) | 0.279 | 0.378 | 0.281 |
+| EASE (lambda=1000.0) | 0.381 | 0.503 | 0.376 |
+| ALS / iALS (implicit, f=128, alpha=20.0, reg=1.0) | 0.351 | 0.487 | 0.341 |
+| Content TF-IDF (genres, overview, keywords, cast, director) | 0.050 | 0.072 | 0.058 |
+| PUBLISHED Popularity (EASE/Mult-VAE protocol, ML-20M) | 0.162 |  | 0.191 |
+| PUBLISHED EASE (Steck 2019, ML-20M) | 0.391 | 0.521 | 0.420 |
+| PUBLISHED Mult-VAE^PR (Liang 2018, ML-20M) | 0.395 | 0.537 | 0.426 |
+| PUBLISHED tuned iALS (Rendle et al. 2021, ML-20M) | 0.395 |  | 0.425 |
+| PUBLISHED RecVAE (Shenbin 2020, ML-20M) | 0.414 | 0.553 | 0.442 |
+
+The *ordering* of the methods matches the literature (EASE > tuned iALS > item-kNN >> Popular) and our EASE reaches 0.381 / 0.503 / 0.376 vs 0.391 / 0.521 / 0.420 published on ML-20M; Popular is close to the published value (0.157 vs 0.162 Recall@20). Our NDCG@100 is lower than on ML-20M because our file has a larger, sparser item catalogue and more light users. Mult-VAE and RecVAE are listed as published references only (not trained here).
 
 ### Runtime / memory
 
-The numbers below come from **sample runs on a 4-thread Linux box**, not from the full run (the full run is meant for your machine). Peak RSS grew linearly with data: 0.9 GB (1.8M train rows, 10% of users), 1.3 GB (5.8M), 1.8 GB (~11.6M); extrapolated peak for the full data (19.7M train rows) is **~2.5-3 GB**, far under 6-7 GB. Largest single steps: content table (~0.6 GB), ALS/SVD fit, item-kNN (one 20k-user dense chunk, ~0.4 GB).
-
-Expected full-data time at 4 threads: ALS ~35-60 s, SVD ~1.5-2.5 min, item-kNN ~0.5-1 min, content ~1 min; whole run (Exp1 + Exp2) roughly **10-20 minutes** plus the content-table build (~20-60 s, cached in `data/processed/full/`). Disk: ~0.95 GB in `data/raw/`.
-
-### Smoke-test results (10% random user sample — NOT the full results)
-
-16,429 users, 7,544 movies, 1.84M train / 0.47M test rows (`results/full_sample/`).
-
-| method | RMSE | MAE | P@10 | R@10 | NDCG@10 |
-|--------|-----:|----:|-----:|-----:|--------:|
-| GlobalMean | 1.054 | 0.830 | | | |
-| UserItemBias | 0.893 | 0.680 | | | |
-| SVD | 0.840 | 0.637 | | | |
-| Popular | | | 0.038 | 0.047 | 0.047 |
-| ALS | | | 0.052 | 0.065 | 0.059 |
-| ItemKNN (top-5000) | | | 0.061 | 0.076 | 0.075 |
-| ContentTFIDF | | | 0.014 | 0.017 | 0.019 |
-| SVD_topk | | | 0.010 | 0.012 | 0.012 |
-
-The real tables will be in `results/full/exp1_results.md` and `results/full/exp2_results.md` after you run the script.
+Measured on the development box (8 CPUs, 4-6 threads), full data: Exp1 temporal new models (ALS_tuned 19 s, SVD filtered 69 s, EASE 132 s, item-kNN-all 117 s; 6.4 min in total), Exp2 about 5 min per mode, benchmarks A+B+C about 20 min (C = 4 min). Estimated for a 10-core Apple-silicon Mac at 4 threads: the whole default command in roughly **45-75 minutes**; `--only bench` about 25 min; `--only new` about 15 min. **Peak RAM** (measured RSS): 3.2 GB for the temporal Exp1 new models (EASE step), 1.8 GB for the strong-generalization Top-K part, about 2-3 GB for the rest; always below the 6 GB budget. Disk: ~0.95 GB in `data/raw/`.
 
 ---
 
