@@ -18,6 +18,7 @@ import pandas as pd
 from src import config
 from src.full import evaluate as ev
 from src.full import models as M
+from src.full import models_extra as X
 from src.full.data import FullData, load_content_table, load_full_data, subsample_train, to_csr
 
 T_START = time.time()
@@ -99,7 +100,9 @@ def run(args) -> None:
 
     # 1. content table first (JSON parsing of credits.csv is the RAM-heavy part)
     item_text_df = None
-    if not args.skip_content and args.exp in ("1", "both"):
+    if getattr(args, "only", "all") == "new":
+        args.exp = "1"  # new models only: Exp1 additions, no Exp2
+    if not args.skip_content and args.exp in ("1", "both") and getattr(args, "only", "all") != "new":
         log("building movie content table (cached after first run)")
         item_text_df = load_content_table(Path(args.raw_dir))
         gc.collect()
@@ -149,31 +152,45 @@ def _topk(name, rec, gt, glen):
     return ev.topk_metrics(rec, gt, glen)
 
 
+def load_tuned_full() -> dict | None:
+    p = config.RESULTS_DIR / "tuned_params_full.json"
+    return json.loads(p.read_text()) if p.exists() else None
+
+
+def _als_tuned(tf: dict, threads: int) -> "M.ImplicitALSFull":
+    a = tf["ALS"]
+    return M.ImplicitALSFull(a["factors"], a["reg"], a["iterations"], a["alpha"], threads, conf=a["conf"])
+
+
 def run_exp1(args, data: FullData, train, eval_users, gt, glen, item_text_df, tuned, out: Path) -> dict:
-    rec = Recorder(out, "exp1", "Exp1 — full dataset, per-user temporal split")
+    only_new = getattr(args, "only", "all") == "new"
+    rec = Recorder(out, "exp1_new" if only_new else "exp1", "Exp1 (new models) — full dataset" if only_new else "Exp1 — full dataset, per-user temporal split")
+    tuned_full = load_tuned_full()
     timings: dict[str, float] = {}
     cache: dict[str, dict] = {}
     n, u_tr, i_tr, r_tr = data.n_users, data.train_u, data.train_i, data.train_r
+    tag = "exp1_new" if only_new else "exp1"
 
     def add(method, task, t_train, extra, **kw):
         row = _row(method, task, t_train, extra, **kw)
         timings[method] = row["train_seconds"]
         cache[method] = row
         rec.add(row)
-        (out / "exp1_timings.json").write_text(json.dumps(timings, indent=2))
+        (out / f"{tag}_timings.json").write_text(json.dumps(timings, indent=2))
         log(f"{method}: " + ", ".join(f"{k}={v:.4f}" for k, v in extra.items() if isinstance(v, float) and k in ("RMSE", "MAE", "NDCG@10", "Precision@10")) + f" train {row['train_seconds']}s")
 
-    log("Exp1: GlobalMean")
-    t0 = time.time()
-    gm = M.GlobalMean().fit(r_tr)
-    add("GlobalMean", "rating", time.time() - t0, ev.rating_metrics(gm.predict, data))
+    if not only_new:
+        log("Exp1: GlobalMean")
+        t0 = time.time()
+        gm = M.GlobalMean().fit(r_tr)
+        add("GlobalMean", "rating", time.time() - t0, ev.rating_metrics(gm.predict, data))
 
-    log("Exp1: UserItemBias")
-    t0 = time.time()
-    bias = M.UserItemBias().fit(u_tr, i_tr, r_tr, n, data.n_items)
-    t = time.time() - t0
-    add("UserItemBias", "rating", t, ev.rating_metrics(bias.predict, data))
-    del bias
+        log("Exp1: UserItemBias")
+        t0 = time.time()
+        bias = M.UserItemBias().fit(u_tr, i_tr, r_tr, n, data.n_items)
+        t = time.time() - t0
+        add("UserItemBias", "rating", t, ev.rating_metrics(bias.predict, data))
+        del bias
 
     log("Exp1: Popular")
     t0 = time.time()
@@ -183,12 +200,21 @@ def run_exp1(args, data: FullData, train, eval_users, gt, glen, item_text_df, tu
     del pop
     gc.collect()
 
-    if not args.skip_als:
+    if not args.skip_als and not only_new:
         log(f"Exp1: ALS (implicit) factors={tuned['als_dim']} alpha={tuned['als_alpha']} iters={tuned['als_iters']}")
         t0 = time.time()
         als = M.ImplicitALSFull(tuned["als_dim"], tuned["als_reg"], tuned["als_iters"], tuned["als_alpha"], args.threads).fit(train)
         t = time.time() - t0
         add("ALS", "topk", t, _topk("ALS", als.recommend(eval_users), gt, glen))
+        del als
+        gc.collect()
+
+    if not args.skip_als and tuned_full is not None:
+        log(f"Exp1: ALS_tuned {tuned_full['ALS']}")
+        t0 = time.time()
+        als = _als_tuned(tuned_full, args.threads).fit(train)
+        t = time.time() - t0
+        add("ALS_tuned", "topk", t, _topk("ALS_tuned", als.recommend(eval_users), gt, glen), note=json.dumps(tuned_full["ALS"]))
         del als
         gc.collect()
 
@@ -200,10 +226,42 @@ def run_exp1(args, data: FullData, train, eval_users, gt, glen, item_text_df, tu
         add("SVD", "rating", t, ev.rating_metrics(svd.predict, data))
         rec_svd = M.recommend_dense(svd.score_users, eval_users, train)
         add("SVD_topk", "topk", t, _topk("SVD_topk", rec_svd, gt, glen))
+        if tuned_full is not None:
+            sr = tuned_full["SVD_ranking"]
+            fn = X.svd_filtered_score_fn(svd, np.bincount(i_tr, minlength=data.n_items), sr["min_count"], sr["beta"])
+            rec_f = M.recommend_dense(fn, eval_users, train)
+            add("SVD_topk_filtered", "topk", t, _topk("SVD_topk_filtered", rec_f, gt, glen), note=json.dumps(sr))
         del svd
         gc.collect()
 
-    if not args.skip_itemknn:
+    if tuned_full is not None and not args.skip_ease:
+        lam = tuned_full["EASE"]["lambda"]
+        log(f"Exp1: EASE lambda={lam} (Gram of binarized train, {data.n_items:,} items)")
+        t0 = time.time()
+        binary = train.copy()
+        binary.data[:] = 1.0
+        G = X.gram_sparse(binary, log=log)
+        log("  gram done; inverting")
+        ease = X.EASE(lam).fit_gram(G, copy=False)
+        del G
+        t = time.time() - t0
+        add("EASE", "topk", t, _topk("EASE", ease.recommend(binary[eval_users], 20), gt, glen), note=f"lambda={lam}")
+        del ease, binary
+        gc.collect()
+
+    if tuned_full is not None and not args.skip_itemknn:
+        k = tuned_full["ItemKNN"]["k_neighbors"]
+        log(f"Exp1: ItemKNN_all (all {data.n_items:,} items, k_neighbors={k})")
+        t0 = time.time()
+        G = X.gram_sparse(train, log=log)
+        kn = X.ItemKNNGram(k).fit_gram(G, inplace=True)
+        del G
+        t = time.time() - t0
+        add("ItemKNN_all_topk", "topk", t, _topk("ItemKNN_all", kn.recommend(train[eval_users], 20), gt, glen), note=f"k_neighbors={k}")
+        del kn
+        gc.collect()
+
+    if not args.skip_itemknn and not only_new:
         log(f"Exp1: ItemKNN restricted to top {args.knn_items} popular items")
         t0 = time.time()
         iknn = M.ItemKNNTop(args.knn_items).fit(train)
@@ -212,7 +270,7 @@ def run_exp1(args, data: FullData, train, eval_users, gt, glen, item_text_df, tu
         del iknn
         gc.collect()
 
-    if item_text_df is not None:
+    if item_text_df is not None and not only_new:
         log("Exp1: Content TF-IDF")
         text_by_movie = dict(zip(item_text_df["movieId"].astype(int), item_text_df["text"].fillna("").astype(str)))
         item_text = [text_by_movie.get(int(m), "") for m in data.item_ids]
@@ -225,9 +283,10 @@ def run_exp1(args, data: FullData, train, eval_users, gt, glen, item_text_df, tu
         del cb, item_text, text_by_movie
         gc.collect()
 
-    (out / "exp1_results.md").write_text(
-        (out / "exp1_results.md").read_text()
-        + "\nUser-kNN: skipped on the full dataset (dense ~270k x 270k user-user similarity does not fit in RAM).\n"
+    p = out / f"{tag}_results.md"
+    p.write_text(
+        p.read_text()
+        + "\nUser-kNN: skipped on the full dataset (dense user-user similarity does not fit in RAM).\n"
         + f"\nTop-K metrics: {len(eval_users):,} randomly sampled test users (seed {config.RANDOM_SEED}); "
         "ground truth = each user's first up-to-10 warm test movies. RMSE/MAE: all warm test rows.\n",
         encoding="utf-8",
@@ -236,62 +295,75 @@ def run_exp1(args, data: FullData, train, eval_users, gt, glen, item_text_df, tu
 
 
 def run_exp2(args, data: FullData, full_train, eval_users, gt, glen, tuned, out: Path, exp1_cache: dict) -> None:
-    rec = Recorder(out, "exp2", "Exp2 — full dataset, per-user train subsample (first x% of each user's train history)")
+    """Exp2 learning curves. Modes for choosing the x% of each user's train history:
+    first  - oldest x%  (legacy; leaves a growing time gap before the test items -> pessimistic for ALS)
+    last   - most recent x%  (realistic: recent behaviour is the best predictor of the next items)
+    random - random x% of each user's train rows."""
+    tuned_full = load_tuned_full()
     n = data.n_users
-    for frac in config.EXP2_TRAIN_FRACTIONS:
-        u, i, r = subsample_train(data, frac)
-        if frac >= 1.0:
-            train = full_train
-        else:
-            train = to_csr(u, i, r, n, data.n_items)
-        log(f"Exp2 fraction {frac:.0%}: {len(u):,} train rows")
+    frac1: dict[str, dict] = {}
+    for mode in args.exp2_modes:
+        name = "exp2" if mode == "first" else f"exp2_{mode}"
+        rec = Recorder(out, name, f"Exp2 — full dataset, train subsample = {mode} x% of each user's train history")
+        for frac in config.EXP2_TRAIN_FRACTIONS:
+            u, i, r = subsample_train(data, frac, mode)
+            train = full_train if frac >= 1.0 else to_csr(u, i, r, n, data.n_items)
+            log(f"Exp2 [{mode}] fraction {frac:.0%}: {len(u):,} train rows")
 
-        def add(method, task, t_train, extra):
-            row = {"train_fraction": frac, "train_rows": int(len(u)), "method": method, "task": task}
-            row.update(extra)
-            row["train_seconds"] = round(t_train, 1)
-            row["peak_rss_mb"] = round(peak_rss_mb())
-            rec.add(row)
-            log(f"  {method}: " + ", ".join(f"{k}={v:.4f}" for k, v in extra.items() if k in ("RMSE", "NDCG@10")) + f" train {row['train_seconds']}s")
+            def add(method, task, t_train, extra):
+                row = {"train_fraction": frac, "train_rows": int(len(u)), "method": method, "task": task}
+                row.update(extra)
+                row["train_seconds"] = round(t_train, 1)
+                row["peak_rss_mb"] = round(peak_rss_mb())
+                rec.add(row)
+                if frac >= 1.0:
+                    frac1[method] = row
+                log(f"  {method}: " + ", ".join(f"{k}={v:.4f}" for k, v in extra.items() if k in ("RMSE", "NDCG@10")) + f" train {row['train_seconds']}s")
 
-        def reuse(method, key=None):
-            c = exp1_cache.get(key or method)
-            if frac >= 1.0 and c is not None:
-                keep = {k: v for k, v in c.items() if k not in ("method", "task", "train_seconds", "peak_rss_mb", "note")}
-                add(method, c["task"], c["train_seconds"], keep)
-                return True
-            return False
+            def reuse(method):
+                c = frac1.get(method)
+                if frac >= 1.0 and c is not None:
+                    add(method, c["task"], c["train_seconds"], {k: v for k, v in c.items() if k not in ("train_fraction", "train_rows", "method", "task", "train_seconds", "peak_rss_mb")})
+                    return True
+                return False
 
-        if not reuse("UserItemBias"):
-            t0 = time.time()
-            m = M.UserItemBias().fit(u, i, r, n, data.n_items)
-            t = time.time() - t0
-            add("UserItemBias", "rating", t, ev.rating_metrics(m.predict, data))
-            del m
-        if not reuse("Popular"):
-            t0 = time.time()
-            m = M.Popular().fit(i, data.n_items)
-            t = time.time() - t0
-            add("Popular", "topk", t, ev.topk_metrics(m.recommend(eval_users, train), gt, glen))
-            del m
-        if not args.skip_als and not reuse("ALS"):
-            t0 = time.time()
-            m = M.ImplicitALSFull(tuned["als_dim"], tuned["als_reg"], tuned["als_iters"], tuned["als_alpha"], args.threads).fit(train)
-            t = time.time() - t0
-            add("ALS", "topk", t, ev.topk_metrics(m.recommend(eval_users), gt, glen))
-            del m
-        if not args.skip_svd and not reuse("SVD"):
-            t0 = time.time()
-            m = M.BiasedMF(tuned["svd_dim"], n_epochs=args.svd_epochs, log=lambda s: None).fit(u, i, r, n, data.n_items)
-            t = time.time() - t0
-            add("SVD", "rating", t, ev.rating_metrics(m.predict, data))
-            del m
-        del train
-        gc.collect()
-    plot_exp2(pd.DataFrame(rec.rows), out)
+            if not reuse("UserItemBias"):
+                t0 = time.time()
+                m = M.UserItemBias().fit(u, i, r, n, data.n_items)
+                t = time.time() - t0
+                add("UserItemBias", "rating", t, ev.rating_metrics(m.predict, data))
+                del m
+            if not reuse("Popular"):
+                t0 = time.time()
+                m = M.Popular().fit(i, data.n_items)
+                t = time.time() - t0
+                add("Popular", "topk", t, ev.topk_metrics(m.recommend(eval_users, train), gt, glen))
+                del m
+            if not args.skip_als and not reuse("ALS"):
+                t0 = time.time()
+                m = M.ImplicitALSFull(tuned["als_dim"], tuned["als_reg"], tuned["als_iters"], tuned["als_alpha"], args.threads).fit(train)
+                t = time.time() - t0
+                add("ALS", "topk", t, ev.topk_metrics(m.recommend(eval_users), gt, glen))
+                del m
+            if not args.skip_als and tuned_full is not None and not reuse("ALS_tuned"):
+                t0 = time.time()
+                m = _als_tuned(tuned_full, args.threads).fit(train)
+                t = time.time() - t0
+                add("ALS_tuned", "topk", t, ev.topk_metrics(m.recommend(eval_users), gt, glen))
+                del m
+            if not args.skip_svd and not reuse("SVD"):
+                t0 = time.time()
+                m = M.BiasedMF(tuned["svd_dim"], n_epochs=args.svd_epochs, log=lambda s: None).fit(u, i, r, n, data.n_items)
+                t = time.time() - t0
+                add("SVD", "rating", t, ev.rating_metrics(m.predict, data))
+                del m
+            if frac < 1.0:
+                del train
+            gc.collect()
+        plot_exp2(pd.DataFrame(rec.rows), out, name)
 
 
-def plot_exp2(df: pd.DataFrame, out: Path) -> None:
+def plot_exp2(df: pd.DataFrame, out: Path, name: str = 'exp2') -> None:
     import matplotlib
 
     matplotlib.use("Agg")
@@ -303,7 +375,7 @@ def plot_exp2(df: pd.DataFrame, out: Path) -> None:
         if len(sub):
             axes[0].plot(sub["train_fraction"], sub["RMSE"], marker="o", label=method)
     axes[0].set(title="Rating prediction (full)", xlabel="Train fraction per user", ylabel="RMSE")
-    for method in ("ALS", "Popular"):
+    for method in ("ALS", "ALS_tuned", "Popular"):
         sub = df[df["method"] == method].sort_values("train_fraction")
         if len(sub):
             axes[1].plot(sub["train_fraction"], sub["NDCG@10"], marker="o", label=method)
@@ -316,5 +388,5 @@ def plot_exp2(df: pd.DataFrame, out: Path) -> None:
         ax.grid(True, alpha=0.3)
         ax.legend(fontsize=8)
     fig.tight_layout()
-    fig.savefig(out / "exp2_plots.png", dpi=120)
+    fig.savefig(out / f"{name}_plots.png", dpi=120)
     plt.close(fig)

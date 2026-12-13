@@ -204,12 +204,31 @@ def load_full_data(
     )
 
 
-def subsample_train(data: FullData, fraction: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """First `fraction` of every user's chronological train rows (>= 1 row each)."""
+def subsample_train(
+    data: FullData, fraction: float, mode: str = "first", seed: int = config.RANDOM_SEED
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """x% of every user's chronological train rows (>= 1 row each); row order stays user-sorted.
+
+    mode: "first"  oldest x% (legacy: leaves a time gap before the test items)
+          "last"   most recent x%
+          "random" random x%
+    """
     if fraction >= 1.0:
         return data.train_u, data.train_i, data.train_r
     n_keep = np.maximum(1, np.floor(data.train_counts * fraction).astype(np.int64))
-    mask = data.train_pos < n_keep[data.train_u]
+    if mode == "first":
+        mask = data.train_pos < n_keep[data.train_u]
+    elif mode == "last":
+        mask = data.train_pos >= (data.train_counts - n_keep)[data.train_u]
+    elif mode == "random":
+        key = np.random.default_rng(seed).random(len(data.train_u))
+        order = np.lexsort((key, data.train_u))
+        start = (np.cumsum(data.train_counts) - data.train_counts)[data.train_u[order]]
+        rank = np.empty(len(order), dtype=np.int64)
+        rank[order] = np.arange(len(order)) - start
+        mask = rank < n_keep[data.train_u]
+    else:
+        raise ValueError(mode)
     return data.train_u[mask], data.train_i[mask], data.train_r[mask]
 
 
@@ -238,3 +257,41 @@ def load_content_table(raw_dir: Path | None = None) -> pd.DataFrame:
     cache.parent.mkdir(parents=True, exist_ok=True)
     table.to_csv(cache, index=False)
     return table
+
+
+def make_validation(data: FullData, n_users: int | None, seed: int = config.RANDOM_SEED, frac: float = 0.8) -> FullData:
+    """Validation world for tuning, built ONLY from data.train: optionally a random user subsample,
+    then per-user temporal 80/20 inside train (first 80% = val-train, last 20% = val-target).
+    Users are re-indexed (compact); the item index space is unchanged."""
+    users = np.flatnonzero(data.train_counts >= 5)
+    if n_users is not None and len(users) > n_users:
+        users = np.sort(np.random.default_rng(seed).choice(users, size=n_users, replace=False))
+    remap = np.full(data.n_users, -1, dtype=np.int64)
+    remap[users] = np.arange(len(users))
+    m = remap[data.train_u] >= 0
+    u = remap[data.train_u[m]].astype(np.int32)
+    i, r, pos = data.train_i[m], data.train_r[m], data.train_pos[m]
+    nu = len(users)
+    counts = np.bincount(u, minlength=nu)
+    cut = np.minimum(np.maximum(np.floor(counts * frac).astype(np.int64), 1), counts - 1)
+    is_tr = pos < cut[u]
+    tr_u, tr_i, tr_r, tr_pos = u[is_tr], i[is_tr], r[is_tr], pos[is_tr]
+    te_u, te_i, te_r = u[~is_tr], i[~is_tr], r[~is_tr]
+    warm = np.bincount(tr_i, minlength=data.n_items)[te_i] > 0
+    te_u, te_i, te_r = te_u[warm], te_i[warm], te_r[warm]
+    te_counts = np.bincount(te_u, minlength=nu)
+    return FullData(
+        n_users=nu,
+        n_items=data.n_items,
+        item_ids=data.item_ids,
+        train_u=tr_u,
+        train_i=tr_i,
+        train_r=tr_r,
+        train_pos=tr_pos,
+        train_counts=np.bincount(tr_u, minlength=nu),
+        test_u=te_u,
+        test_i=te_i,
+        test_r=te_r,
+        test_ptr=np.concatenate([[0], np.cumsum(te_counts)]).astype(np.int64),
+        stats={"validation_users": int(nu), "val_train_rows": int(len(tr_u)), "val_test_rows": int(len(te_u))},
+    )

@@ -1,0 +1,33 @@
+{
+  "validation": {
+    "validation_users": 30000,
+    "val_train_rows": 2855556,
+    "val_test_rows": 728988,
+    "eval_users": 5000
+  },
+  "val_ndcg@10": {
+    "Popular": 0.050534308935828186,
+    "ALS": 0.0871809555569283,
+    "EASE": 0.09122442668665401,
+    "ItemKNN_all_items": 0.08291727361067228,
+    "SVD_topk_filtered": 0.05156778398287877,
+    "SVD_topk_unfiltered": 0.013527387037361536
+  },
+  "ALS": {
+    "factors": 64,
+    "alpha": 0.3,
+    "reg": 0.1,
+    "iterations": 15,
+    "conf": "rating"
+  },
+  "EASE": {
+    "lambda": 1000.0
+  },
+  "ItemKNN": {
+    "k_neighbors": null
+  },
+  "SVD_ranking": {
+    "min_count": 0,
+    "beta": 1.0
+  }
+}

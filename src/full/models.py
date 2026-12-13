@@ -108,6 +108,7 @@ class BiasedMF:
         self.bu_ = np.zeros(n_users, dtype=np.float32)
         self.bi_ = np.zeros(n_items, dtype=np.float32)
         self.item_seen_ = np.bincount(i, minlength=n_items) > 0
+        self.user_seen_ = np.bincount(u, minlength=n_users) > 0
         lr = self.lr
         for ep in range(self.n_epochs):
             perm = rng.permutation(len(u)).astype(np.int32)
@@ -122,8 +123,10 @@ class BiasedMF:
         out = np.empty(len(u), dtype=np.float32)
         for a in range(0, len(u), chunk):
             uu, ii = u[a : a + chunk], i[a : a + chunk]
-            p = self.mu_ + self.bu_[uu] + self.bi_[ii] + np.einsum("ij,ij->i", self.U_[uu], self.V_[ii])
-            out[a : a + chunk] = np.where(self.item_seen_[ii], p, self.mu_)
+            ku, ki = self.user_seen_[uu], self.item_seen_[ii]
+            # like Surprise: unknown user/item contribute no bias; the dot product needs both to be known
+            p = self.mu_ + self.bu_[uu] * ku + self.bi_[ii] * ki + np.einsum("ij,ij->i", self.U_[uu], self.V_[ii]) * (ku & ki)
+            out[a : a + chunk] = p
         return np.clip(out, 0.5, 5.0)
 
     def score_users(self, users: np.ndarray) -> np.ndarray:
@@ -135,17 +138,33 @@ class BiasedMF:
 class ImplicitALSFull:
     """Same model as src.models.als.ImplicitALS (confidence 1 + alpha*rating), float32 + threads."""
 
-    def __init__(self, n_factors, reg, iterations, alpha, threads=config.FULL_THREADS, seed=config.RANDOM_SEED):
+    def __init__(self, n_factors, reg, iterations, alpha, threads=config.FULL_THREADS, seed=config.RANDOM_SEED, conf="rating"):
         self.n_factors, self.reg, self.iterations = n_factors, reg, iterations
         self.alpha, self.threads, self.seed = alpha, threads, seed
+        self.conf = conf  # "rating": 1+alpha*r | "binary": 1+alpha | "bm25": 1+alpha*bm25(binary)
+
+    def confidence(self, m: csr_matrix) -> csr_matrix:
+        """Confidence matrix c_ui (implicit's solver treats stored values as c_ui)."""
+        c = m.copy().astype(np.float32)
+        if self.conf == "binary":
+            c.data[:] = 1.0 + self.alpha
+        elif self.conf == "bm25":
+            from implicit.nearest_neighbours import bm25_weight
+
+            b = c.copy()
+            b.data[:] = 1.0
+            c = bm25_weight(b, K1=100, B=0.8).tocsr().astype(np.float32)
+            c.data = 1.0 + self.alpha * c.data
+        else:
+            c.data = (1.0 + self.alpha * c.data).astype(np.float32)
+        return c
 
     def fit(self, train: csr_matrix) -> "ImplicitALSFull":
         from implicit.als import AlternatingLeastSquares
         from threadpoolctl import threadpool_limits
 
         self.train_ = train
-        conf = train.copy()
-        conf.data = (1.0 + self.alpha * conf.data).astype(np.float32)
+        conf = self.confidence(train)
         with threadpool_limits(limits=1, user_api="blas"):  # implicit asks for a single BLAS thread
             self.model_ = AlternatingLeastSquares(
                 factors=self.n_factors,
@@ -160,6 +179,20 @@ class ImplicitALSFull:
             self.model_.fit(conf, show_progress=False)
         del conf
         return self
+
+    def recommend_foldin(self, rows: csr_matrix, k: int = 20, batch: int = 2000) -> np.ndarray:
+        """Strong generalization: user factors are re-computed from the given (unseen) users' rows."""
+        from threadpoolctl import threadpool_limits
+
+        out = np.full((rows.shape[0], k), -1, dtype=np.int32)
+        with threadpool_limits(limits=1, user_api="blas"):
+            for a in range(0, rows.shape[0], batch):
+                blk = self.confidence(rows[a : a + batch])
+                ids, _ = self.model_.recommend(
+                    np.arange(blk.shape[0]), blk, N=k, filter_already_liked_items=True, recalculate_user=True
+                )
+                out[a : a + batch] = ids
+        return out
 
     def recommend(self, users: np.ndarray, k: int = 20, batch: int = 2000) -> np.ndarray:
         from threadpoolctl import threadpool_limits
