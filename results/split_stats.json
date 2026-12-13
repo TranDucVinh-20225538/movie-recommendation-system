@@ -1,0 +1,12 @@
+{
+  "test_rows_raw": 18003,
+  "test_rows_warm": 1528,
+  "test_rows_dropped": 16475,
+  "test_drop_fraction": 0.9151252569016275,
+  "test_users_raw": 159,
+  "test_users_warm": 20,
+  "cold_start_users_dropped": 139,
+  "train_rows": 72012,
+  "train_users": 533,
+  "train_items": 3292
+}
