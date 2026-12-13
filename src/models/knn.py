@@ -139,20 +139,20 @@ class ItemKNN:
         if ui is None:
             return []
         mat = self.rm_.matrix
-        user_row = mat[ui]
-        scores: dict[int, float] = {}
-        for mi_seed, rating in zip(user_row.indices, user_row.data):
-            sims = self.item_sim_[mi_seed]
-            top = np.argsort(-sims)[: self.k_neighbors]
-            for mj in top:
-                s = sims[mj]
-                if s <= 0:
-                    continue
-                item = int(self.rm_.item_ids[mj])
-                if item in seen_items:
-                    continue
-                if candidate_items is not None and item not in candidate_items:
-                    continue
-                scores[item] = scores.get(item, 0.0) + s * rating
-        ranked = sorted(scores.items(), key=lambda x: x[1], reverse=True)
-        return [item for item, _ in ranked[:k]]
+        # Full item–item aggregation: score[j] = sum_i r_ui * sim(i,j)
+        rated = mat[ui].toarray().ravel()
+        scores = rated @ self.item_sim_
+        ranked_idx = np.argsort(-scores)
+        out: list[int] = []
+        for mj in ranked_idx:
+            if scores[mj] <= 0:
+                break
+            item = int(self.rm_.item_ids[mj])
+            if item in seen_items:
+                continue
+            if candidate_items is not None and item not in candidate_items:
+                continue
+            out.append(item)
+            if len(out) >= k:
+                break
+        return out

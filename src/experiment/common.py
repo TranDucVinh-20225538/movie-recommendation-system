@@ -11,14 +11,14 @@ from src import config
 from src.metrics import (
     build_topk_ground_truth,
     evaluate_rating_predictions,
-    evaluate_topk,
+    evaluate_topk_both_modes,
 )
 from src.models.als import ImplicitALS
 from src.models.baselines import BiasedBaseline, GlobalMeanBaseline, MostPopularRecommender
 from src.models.content import ContentBasedRecommender
 from src.models.knn import ItemKNN, UserKNN
 from src.models.svd import MatrixFactorizationSVD
-from src.split import SplitBundle
+from src.split import SplitBundle, subsample_train_per_user
 from src.utils import set_seed
 
 
@@ -44,30 +44,34 @@ def topk_metrics_on_test(
     model,
     train: pd.DataFrame,
     test_warm: pd.DataFrame,
-    max_k: int = max(config.TOP_K_LIST),
+    max_k: int = config.RECOMMEND_MAX_K,
 ) -> dict[str, float]:
     seen = user_seen_items(train)
-    ground_truth = build_topk_ground_truth(test_warm)
+    ground_truth = build_topk_ground_truth(test_warm, mode="chronological")
     recs: dict[int, list[int]] = {}
     for uid in ground_truth:
         if uid not in seen:
             continue
         recs[uid] = model.recommend(uid, seen[uid], k=max_k)
-    return evaluate_topk(recs, ground_truth)
+    return evaluate_topk_both_modes(recs, test_warm)
 
 
 def run_all_models(
     train: pd.DataFrame,
     test_warm: pd.DataFrame,
     movies: pd.DataFrame,
-    knn_k: int = config.KNN_NEIGHBORS,
-    svd_dim: int = config.SVD_LATENT_DIM,
+    knn_k: int | None = None,
+    svd_dim: int | None = None,
+    als_dim: int | None = None,
 ) -> tuple[list[dict], dict]:
     set_seed(config.RANDOM_SEED)
+    knn_k = knn_k or config.KNN_NEIGHBORS
+    svd_dim = svd_dim or config.SVD_LATENT_DIM
+    als_dim = als_dim or config.ALS_LATENT_DIM
+
     results: list[dict] = []
     timings: dict[str, float] = {}
 
-    # Global mean
     t0 = time.perf_counter()
     gm = GlobalMeanBaseline().fit(train)
     timings["GlobalMean"] = time.perf_counter() - t0
@@ -75,7 +79,6 @@ def run_all_models(
     row.update(rating_metrics_on_test(gm, test_warm))
     results.append(row)
 
-    # Biased baseline
     t0 = time.perf_counter()
     bb = BiasedBaseline().fit(train)
     timings["UserItemBias"] = time.perf_counter() - t0
@@ -83,7 +86,6 @@ def run_all_models(
     row.update(rating_metrics_on_test(bb, test_warm))
     results.append(row)
 
-    # User kNN
     t0 = time.perf_counter()
     uknn = UserKNN(k_neighbors=knn_k).fit(train)
     timings["UserKNN"] = time.perf_counter() - t0
@@ -91,7 +93,6 @@ def run_all_models(
     row.update(rating_metrics_on_test(uknn, test_warm))
     results.append(row)
 
-    # Item kNN
     t0 = time.perf_counter()
     iknn = ItemKNN(k_neighbors=knn_k).fit(train)
     timings["ItemKNN"] = time.perf_counter() - t0
@@ -99,7 +100,6 @@ def run_all_models(
     row.update(rating_metrics_on_test(iknn, test_warm))
     results.append(row)
 
-    # SVD MF
     t0 = time.perf_counter()
     svd = MatrixFactorizationSVD(n_factors=svd_dim).fit(train)
     timings["SVD"] = time.perf_counter() - t0
@@ -107,7 +107,6 @@ def run_all_models(
     row.update(rating_metrics_on_test(svd, test_warm))
     results.append(row)
 
-    # Top-K models
     t0 = time.perf_counter()
     pop = MostPopularRecommender().fit(train)
     timings["Popular"] = time.perf_counter() - t0
@@ -116,7 +115,12 @@ def run_all_models(
     results.append(row)
 
     t0 = time.perf_counter()
-    als = ImplicitALS(n_factors=svd_dim).fit(train)
+    als = ImplicitALS(
+        n_factors=als_dim,
+        alpha=config.ALS_ALPHA,
+        iterations=config.ALS_ITERATIONS,
+        reg=config.ALS_REG,
+    ).fit(train)
     timings["ALS"] = time.perf_counter() - t0
     row = {"method": "ALS", "type": "topk"}
     row.update(topk_metrics_on_test(als, train, test_warm))
@@ -129,7 +133,6 @@ def run_all_models(
     row.update(topk_metrics_on_test(cb, train, test_warm))
     results.append(row)
 
-    # Also add topk from CF rankers
     for name, model in [
         ("UserKNN_topk", uknn),
         ("ItemKNN_topk", iknn),
@@ -144,8 +147,7 @@ def run_all_models(
 
 def save_results_table(rows: list[dict], path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    df = pd.DataFrame(rows)
-    df.to_csv(path, index=False)
+    pd.DataFrame(rows).to_csv(path, index=False)
 
 
 def format_markdown_table(df: pd.DataFrame, title: str) -> str:
@@ -158,7 +160,7 @@ def format_markdown_table(df: pd.DataFrame, title: str) -> str:
         for c in cols:
             val = row[c]
             if isinstance(val, float):
-                cells.append(f"{val:.4f}")
+                cells.append(f"{val:.4f}" if not np.isnan(val) else "")
             else:
                 cells.append(str(val))
         lines.append("| " + " | ".join(cells) + " |")
@@ -166,7 +168,7 @@ def format_markdown_table(df: pd.DataFrame, title: str) -> str:
     return "\n".join(lines)
 
 
-def load_or_preprocess() -> tuple[pd.DataFrame, pd.DataFrame, SplitBundle]:
+def load_or_preprocess(with_val: bool = True) -> tuple[pd.DataFrame, pd.DataFrame, SplitBundle]:
     from src.data.preprocess import run_preprocess
     from src.split import make_splits
 
@@ -178,16 +180,19 @@ def load_or_preprocess() -> tuple[pd.DataFrame, pd.DataFrame, SplitBundle]:
         ratings = out["ratings"]
         movies = out["movies"]
 
-    bundle = make_splits(ratings, with_val=False)
+    bundle = make_splits(ratings, with_val=with_val)
     return ratings, movies, bundle
 
 
 def save_split_stats(bundle: SplitBundle) -> dict:
+    gt_users = build_topk_ground_truth(bundle.test_warm, mode="chronological")
     stats = {
         **bundle.test_drop_stats,
         "train_rows": len(bundle.train),
         "train_users": bundle.train["userId"].nunique(),
         "train_items": bundle.train["movieId"].nunique(),
+        "topk_eval_users_chronological": len(gt_users),
+        "topk_avg_gt_size": float(np.mean([len(v) for v in gt_users.values()])) if gt_users else 0.0,
     }
     config.RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     with open(config.RESULTS_DIR / "split_stats.json", "w") as f:
