@@ -1,0 +1,316 @@
+% !TEX program = xelatex
+\documentclass[12pt,a4paper]{article}
+
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\setdefaultlanguage{vietnamese}
+\setotherlanguage{english}
+
+\setmainfont{DejaVu Serif}
+\setsansfont{DejaVu Sans}
+\setmonofont{DejaVu Sans Mono}
+
+\usepackage{geometry}
+\geometry{margin=2.5cm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{hyperref}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{enumitem}
+
+\hypersetup{colorlinks=true, linkcolor=blue, urlcolor=blue}
+\graphicspath{{figures/}}
+
+\title{\textbf{Hệ thống gợi ý phim}\\\large (Movie Recommender System)}
+\author{}
+\date{}
+
+\begin{document}
+
+\begin{titlepage}
+  \centering
+  \vspace*{1.5cm}
+  {\LARGE \textbf{HỆ THỐNG GỢI Ý PHIM}\par}
+  \vspace{0.8cm}
+  {\large (Movie Recommender System)\par}
+  \vspace{1.5cm}
+  {\large \textbf{Báo cáo dự án môn Web Mining}\par}
+  \vspace{0.5cm}
+  {\large \textbf{Nhóm 19}\par}
+  \vspace{1.2cm}
+  \begin{tabular}{rl}
+    Thành viên 1: & \ldots \\
+    Thành viên 2: & \ldots \\
+    Thành viên 3: & \ldots \\
+    Thành viên 4: & \ldots \\
+  \end{tabular}
+  \vspace{1.2cm}
+
+  \begin{tabular}{|l|p{9cm}|}
+    \hline
+    \textbf{Thành viên} & \textbf{Phần phụ trách} \\
+    \hline
+    Thành viên 1 & Baseline (trung bình, bias, phổ biến) \\
+    Thành viên 2 & Collaborative Filtering láng giềng (user/item kNN) \\
+    Thành viên 3 & Matrix Factorization (SVD, ALS) \\
+    Thành viên 4 & Content-Based (TF-IDF) \\
+    \hline
+  \end{tabular}
+
+  \vfill
+  {\large Tháng 12/2026\par}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+%==============================================================================
+\section{Lí do chọn đề tài}
+%==============================================================================
+
+Trên các nền tảng xem phim trực tuyến, số lượng phim rất lớn khiến người dùng khó chọn. Các hệ thống như Netflix hay YouTube dùng bộ gợi ý dựa trên lịch sử xem và đánh giá để đề xuất nội dung tiếp theo. Đề tài gắn trực tiếp với môn \textbf{Web Mining}: dữ liệu \emph{hành vi} (lịch sử chấm điểm trên web) kết hợp dữ liệu \emph{nội dung} (thể loại, mô tả, từ khóa, diễn viên).
+
+Nhóm muốn cài đặt và so sánh các hướng gợi ý phổ biến trên dữ liệu thật, đo bằng các chỉ số thống nhất. Bộ \emph{The Movies Dataset} trên Kaggle phù hợp vì có cả rating MovieLens và metadata TMDB.
+
+%==============================================================================
+\section{Phát biểu bài toán}
+%==============================================================================
+
+\textbf{Đầu vào:} lịch sử đánh giá (userId, movieId, rating, timestamp) và metadata phim.
+
+\textbf{Hai bài toán:}
+\begin{enumerate}[noitemsep]
+  \item \textbf{Dự đoán điểm} --- ước lượng số sao người dùng sẽ chấm cho một phim.
+  \item \textbf{Gợi ý Top-$K$} --- với mỗi người, đưa ra $K$ phim \emph{chưa từng đánh giá trong tập train} có khả năng được thích.
+\end{enumerate}
+
+Ma trận user--item rất thưa (mỗi người chỉ chấm một phần nhỏ phim). Đầu ra là điểm dự đoán và danh sách gợi ý; nhóm so sánh phương pháp và xem kết quả thay đổi khi tăng/giảm dữ liệu train (Exp2).
+
+%==============================================================================
+\section{Dữ liệu và tiền xử lý}
+%==============================================================================
+
+\subsection{Bộ dữ liệu}
+
+Nhóm dùng \textbf{ratings\_small.csv} ($\approx$100\,000 dòng) và các file metadata: \texttt{movies\_metadata.csv}, \texttt{credits.csv}, \texttt{keywords.csv}, \texttt{links\_small.csv} (nối movieId MovieLens với TMDB). File \texttt{ratings.csv} đầy đủ ($\approx$26 triệu dòng) không dùng trong thực nghiệm chính.
+
+\subsection{Tiền xử lý}
+
+\begin{itemize}[noitemsep]
+  \item Ghép rating với \texttt{links\_small}; loại ID TMDB lỗi.
+  \item Lọc lặp: bỏ user/phim có \textbf{ít hơn 5} lượt đánh giá.
+  \item Parse các cột JSON: thể loại, diễn viên, đạo diễn, từ khóa.
+  \item Gộp văn bản metadata cho Content-Based.
+\end{itemize}
+
+Sau lọc: \textbf{90\,015} rating, \textbf{671} người dùng, \textbf{3\,493} phim (theo pipeline trong \texttt{src/data/preprocess.py}).
+
+\subsection{Chia train/test (đã dùng trong kết quả báo cáo)}
+
+Chia \textbf{theo từng user theo thời gian}: 80\% rating đầu $\rightarrow$ train, 20\% sau $\rightarrow$ test. User có ít hơn 10 rating chỉ nằm trong train. Loại các dòng test mà phim chưa xuất hiện trong catalog train (cold item).
+
+Thống kê (\texttt{results/split\_stats.json}):
+\begin{center}
+\begin{tabular}{lr}
+  \toprule
+  Số dòng train & 71\,758 \\
+  Số user train & 671 \\
+  Số phim trong train & 3\,491 \\
+  Số dòng test (warm) & 18\,247 \\
+  Số user có test (warm) & 671 \\
+  Dòng test bỏ (cold item) & 10 \\
+  Số user đánh giá Top-$K$ (chronological) & 671 \\
+  Kích thước GT trung bình ($M\leq 10$) & 8{,}67 phim \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+%==============================================================================
+\section{Phương pháp}
+%==============================================================================
+
+\subsection{Baseline (Thành viên 1)}
+
+\textbf{Ý tưởng:} Làm mốc so sánh --- trung bình toàn cục; bias theo user và phim:
+\begin{equation}
+  \hat{r}_{ui} = \mu + b_u + b_i .
+\end{equation}
+Top-$K$: gợi ý phim được nhiều người xem nhất trong train mà user chưa thấy.
+
+\textbf{Cài đặt:} \texttt{src/models/baselines.py}. Shrinkage $reg=5$ cho bias.
+
+\subsection{Collaborative Filtering láng giềng (Thành viên 2)}
+
+\textbf{User-based kNN:} tìm user tương tự (cosine trên vector rating), dự đoán trung bình có trọng số.
+
+\textbf{Item-based kNN:} tương tự trên phim. Gợi ý: $ \mathbf{s} = \mathbf{r}_u \mathbf{S} $ với $\mathbf{S}$ ma trận tương đồng item--item.
+
+\textbf{Cài đặt:} \texttt{src/models/knn.py}. Số láng giềng $K{=}50$ (chọn trên validation, \texttt{tuned\_params.json}).
+
+\subsection{Matrix Factorization (Thành viên 3)}
+
+\textbf{SVD / biased MF (SGD):} học vector latent $\mathbf{p}_u$, $\mathbf{q}_i$:
+\begin{equation}
+  \hat{r}_{ui} = \mu + b_u + b_i + \mathbf{p}_u^\top \mathbf{q}_i .
+\end{equation}
+Số chiều ẩn $d{=}64$, 30 epoch, learning rate 0{,}01, regularization 0{,}02.
+
+\textbf{ALS implicit:} confidence $c_{ui} = 1 + \alpha \, r_{ui}$ trên các ô đã đánh giá; thư viện \texttt{implicit}. Tham số sau tinh chỉnh: $d{=}64$, $\alpha{=}12$, 20 vòng lặp, regularization 0{,}08.
+
+\textbf{Cài đặt:} \texttt{src/models/svd.py}, \texttt{src/models/als.py}.
+
+\subsection{Content-Based TF-IDF (Thành viên 4)}
+
+Ghép thể loại, overview, keywords, cast, đạo diễn $\rightarrow$ TF-IDF. Hồ sơ user = trung bình có trọng số (theo điểm) các vector phim user chấm $\geq 4$ sao. Gợi ý phim unseen có cosine similarity cao nhất.
+
+\textbf{Cài đặt:} \texttt{src/models/content.py}, tối đa 20\,000 đặc trưng.
+
+%==============================================================================
+\section{Thiết kế thực nghiệm}
+%==============================================================================
+
+\subsection{Chia dữ liệu và điều chỉnh so với đề xuất ban đầu}
+
+Đề xuất ban đầu: sắp xếp \textbf{toàn bộ} rating theo thời gian, 80\% đầu train / 20\% sau test. Trên \texttt{ratings\_small}, người dùng thường chấm theo \textbf{cụm thời gian}; cắt global khiến gần như chỉ còn khoảng \textbf{20 user} có test ``warm'' trong ma trận train --- Top-$K$ không có ý nghĩa.
+
+Nhóm chuyển sang chia \textbf{theo từng user} (vẫn là dùng quá khứ dự đoán tương lai), và báo cáo số dòng/user bị loại do cold item.
+
+\subsection{Validation và tinh chỉnh tham số}
+
+Trong train, mỗi user chia tiếp 80/20 theo thời gian để tinh chỉnh nhẹ $K$ của kNN, chiều SVD, hệ số ALS trên NDCG@10 validation (\texttt{src/experiment/tune.py}).
+
+\subsection{Ground truth Top-$K$}
+
+\textbf{Chronological:} tối đa $M{=}10$ phim test đầu tiên theo thời gian của mỗi user.
+
+\textbf{Biến thể \texttt{\_rel4}:} chỉ phim test có rating $\geq 4$ (658 user có ít nhất một phim relevant).
+
+Chỉ gợi ý phim chưa nằm trong train của user đó.
+
+\subsection{Exp1 và Exp2}
+
+\textbf{Exp1:} so sánh tất cả phương pháp trên cùng một split.
+
+\textbf{Exp2:} lấy 10\%, 25\%, 50\%, 100\% \textbf{lịch sử train của mỗi user} (theo thời gian); giữ nguyên test. Ghi RMSE/MAE và Top-$K$; đo thời gian train.
+
+%==============================================================================
+\section{Độ đo đánh giá}
+%==============================================================================
+
+\textbf{Dự đoán điểm:} RMSE, MAE (trên các cặp user--phim test warm).
+
+\textbf{Top-$K$} ($K \in \{5,10,20\}$): Precision@$K$, Recall@$K$, NDCG@$K$, trung bình trên 671 user (Exp1).
+
+%==============================================================================
+\section{Kết quả}
+%==============================================================================
+
+\subsection{Exp1 --- So sánh phương pháp}
+
+Bảng~\ref{tab:exp1-rating} và Bảng~\ref{tab:exp1-topk} lấy từ \texttt{results/exp1\_results.csv}.
+
+\begin{table}[H]
+  \centering
+  \caption{Dự đoán điểm (Exp1)}
+  \label{tab:exp1-rating}
+  \begin{tabular}{lrr}
+    \toprule
+    Phương pháp & RMSE & MAE \\
+    \midrule
+    GlobalMean     & 1.052 & 0.835 \\
+    UserItemBias   & \textbf{0.905} & \textbf{0.690} \\
+    UserKNN        & 0.986 & 0.766 \\
+    ItemKNN        & 0.914 & 0.703 \\
+    SVD            & 0.917 & 0.703 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[H]
+  \centering
+  \caption{Gợi ý Top-$K$ (Exp1, ground truth chronological, 671 user)}
+  \label{tab:exp1-topk}
+  \begin{tabular}{lrrr}
+    \toprule
+    Phương pháp & NDCG@10 & P@10 & R@10 \\
+    \midrule
+    Popular        & 0.045 & 0.037 & 0.046 \\
+    ALS            & 0.062 & 0.053 & 0.069 \\
+    ContentTFIDF   & 0.023 & 0.019 & 0.021 \\
+    UserKNN\_topk  & \textbf{0.072} & \textbf{0.060} & \textbf{0.076} \\
+    ItemKNN\_topk  & 0.031 & 0.029 & 0.036 \\
+    SVD\_topk      & 0.015 & 0.012 & 0.015 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{Thảo luận:}
+\begin{itemize}[noitemsep]
+  \item \textbf{User--item bias} cho RMSE/MAE tốt nhất; SVD gần bằng.
+  \item \textbf{UserKNN\_topk} đạt NDCG@10 cao nhất (0{,}072) vì tận dụng trực tiếp hành vi user tương tự cho từng người.
+  \item \textbf{ALS} (0{,}062) vượt \textbf{Popular} (0{,}045): latent factor cá nhân hóa tốt hơn chỉ xếp hạng phổ biến sau khi sửa triển khai ALS (thư viện \texttt{implicit}).
+  \item \textbf{SVD\_topk} thấp: mô hình tối ưu RMSE, không tối ưu thứ hạng gợi ý.
+  \item \textbf{Content-Based} thấp hơn CF nhưng vẫn có điểm; có thể gợi ý khi có metadata (phim mới).
+\end{itemize}
+
+\subsection{Exp2 --- Quy mô dữ liệu train}
+
+\begin{table}[H]
+  \centering
+  \caption{Exp2: RMSE và NDCG@10 theo \% train (per-user)}
+  \label{tab:exp2}
+  \small
+  \begin{tabular}{r rrr rr}
+    \toprule
+    \% train & Dòng train & RMSE bias & RMSE SVD & NDCG@10 Popular & NDCG@10 ALS \\
+    \midrule
+    10\%  &  6\,881 & 1.033 & 1.034 & 0.025 & 0.009 \\
+    25\%  & 17\,736 & 1.002 & 1.008 & 0.030 & 0.015 \\
+    50\%  & 35\,743 & 0.956 & 0.970 & 0.032 & 0.027 \\
+    100\% & 71\,758 & 0.905 & 0.917 & 0.045 & 0.062 \\
+    \multicolumn{6}{l}{UserKNN\_topk NDCG@10: 0.016 $\rightarrow$ 0.028 $\rightarrow$ 0.035 $\rightarrow$ 0.072} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+(Nguồn: \texttt{results/exp2\_results.csv}.)
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{exp2_plots.png}
+  \caption{Exp2: RMSE/MAE (SVD, bias) và NDCG@10 (ALS, UserKNN so với Popular)}
+  \label{fig:exp2plots}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\linewidth]{exp2_training_time.png}
+  \caption{Thời gian huấn luyện theo \% train}
+  \label{fig:exp2time}
+\end{figure}
+
+Khi tăng dữ liệu train, RMSE giảm và Top-$K$ cải thiện rõ ở 100\% train; ở 10\% train các mô hình CF còn ít thông tin nên NDCG thấp nhưng vẫn đo được trên đủ 671 user.
+
+%==============================================================================
+\section{Kết luận và hướng phát triển}
+%==============================================================================
+
+Nhóm đã xây dựng pipeline gợi ý phim trên \texttt{ratings\_small} với tiền xử lý, chia tập theo user, baseline, kNN, SVD, ALS và Content-Based. Kết quả Exp1 cho thấy bias/SVD mạnh về dự đoán điểm; User-kNN và ALS mạnh về Top-$K$ hơn Popular trên split đã sửa.
+
+\textbf{Hướng phát triển:} Neural Collaborative Filtering (NCF); kết hợp CF + content; chạy full \texttt{ratings.csv}; tìm hiểu Reinforcement Learning cho recommender (chưa cài đặt).
+
+%==============================================================================
+\section*{Tài liệu tham khảo}
+%==============================================================================
+\begin{enumerate}[noitemsep]
+  \item Vũ Hữu Tiệp. Bài 24: Neighborhood-Based Collaborative Filtering. \emph{Machine Learning cơ bản}, 2017.
+  \item Viblo. Content-based Filtering (Phần 1).
+  \item M. M. Afsar et al. Reinforcement Learning based Recommender Systems: A Survey. arXiv:2101.06286, 2021.
+  \item A. Zhang et al. Dive into Deep Learning --- Recommender Systems. \url{https://www.d2l.ai/chapter_recommender-systems/}
+  \item R. Banik. The Movies Dataset. Kaggle.
+  \item Y. Koren, R. Bell, C. Volinsky. Matrix Factorization Techniques for Recommender Systems. \emph{IEEE Computer}, 2009.
+\end{enumerate}
+
+\end{document}
