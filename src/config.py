@@ -42,3 +42,18 @@ ALS_ALPHA = 24.0
 
 # Exp2 train fractions (per-user subsample of train interactions)
 EXP2_TRAIN_FRACTIONS = (0.10, 0.25, 0.50, 1.00)
+
+# ---------------------------------------------------------------------------
+# Full-dataset mode (ratings.csv, ~26M ratings) — see src/full/ and README "Full dataset".
+# Results go to results/full/ ; the ratings_small results in results/ are never touched.
+# ---------------------------------------------------------------------------
+FULL_RESULTS_DIR = RESULTS_DIR / "full"
+FULL_MIN_USER_RATINGS = 20
+FULL_MIN_ITEM_RATINGS = 20
+FULL_TOPK_EVAL_USERS = 10_000  # fixed random subset of test users for Top-K metrics
+FULL_THREADS = 4  # CPU threads (BLAS / numba / implicit); keep the machine usable
+FULL_ITEMKNN_ITEMS = 5_000  # item-kNN restricted to the N most popular train items
+FULL_SVD_EPOCHS = 20
+FULL_SVD_LR = 0.007
+FULL_SVD_REG = 0.02
+FULL_SVD_LR_DECAY = 0.93

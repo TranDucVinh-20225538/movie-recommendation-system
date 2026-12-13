@@ -2,8 +2,12 @@
 """
 Download The Movies Dataset — only the files used by this project.
 
-Keeps: ratings_small.csv, links_small.csv, movies_metadata.csv, credits.csv, keywords.csv
-Skips / removes: ratings.csv (~700MB), links.csv, and any other unused files.
+Default keeps: ratings_small.csv, links_small.csv, movies_metadata.csv, credits.csv, keywords.csv
+Default skips / removes: ratings.csv (~700MB), links.csv, and any other unused files.
+
+--full additionally fetches the FULL ratings.csv (~710 MB, ~26M ratings) and links.csv (~1 MB)
+used by the full-dataset mode (src/full/). The small-data files are kept as well, so both
+modes can run from the same data/raw/ directory.
 """
 
 from __future__ import annotations
@@ -30,11 +34,14 @@ REQUIRED_FILES = (
     "keywords.csv",
 )
 
-# Large or optional files we never keep after download.
-UNUSED_FILES = (
+# Extra files for the full-dataset mode (--full).
+FULL_FILES = (
     "ratings.csv",
     "links.csv",
 )
+
+# Large or optional files we never keep after a default (small-data) download.
+UNUSED_FILES = FULL_FILES
 
 
 def prune_data_dir(dest: Path, keep: tuple[str, ...] = REQUIRED_FILES) -> None:
@@ -63,9 +70,11 @@ def download_hf(files: list[str], dest: Path) -> None:
             print(f"skip existing {target}")
             continue
         print(f"downloading {url}")
-        urllib.request.urlretrieve(url, target)
+        tmp = target.with_suffix(target.suffix + ".part")
+        urllib.request.urlretrieve(url, tmp)
+        tmp.rename(target)
         print(f"saved {target} ({target.stat().st_size / 1e6:.1f} MB)")
-    prune_data_dir(dest)
+    prune_data_dir(dest, keep=tuple(files))
 
 
 def download_kaggle_files(dataset: str, dest: Path, files: list[str]) -> None:
@@ -97,10 +106,18 @@ def download_kaggle_files(dataset: str, dest: Path, files: list[str]) -> None:
             zip_path.unlink()
         if not target.exists():
             print(f"warning: expected {target} after download", file=sys.stderr)
-    prune_data_dir(dest)
+    prune_data_dir(dest, keep=tuple(files))
 
 
-def print_disk_hint() -> None:
+def print_disk_hint(full: bool = False) -> None:
+    if full:
+        print(
+            "\nDisk (approx.): ~230 MB small-data files + ~710 MB ratings.csv + ~1 MB links.csv "
+            "= ~0.95 GB in data/raw/.\n"
+            "RAM (approx.): full mode streams ratings.csv in chunks with compact dtypes; "
+            "peak ~5-7 GB for Exp1 (see README 'Full dataset').\n"
+        )
+        return
     print(
         "\nDisk (approx.): ~230 MB in data/raw/ with REQUIRED_FILES only "
         "(credits.csv is the largest ~180–190 MB). "
@@ -126,11 +143,19 @@ def main() -> int:
         help="Subset of files to fetch (default: project-required only)",
     )
     parser.add_argument(
+        "--full",
+        action="store_true",
+        help="Also fetch full ratings.csv (~710 MB) + links.csv for the full-dataset mode "
+        "(Hugging Face mirror; with Kaggle CLI the same files are fetched)",
+    )
+    parser.add_argument(
         "--no-prune",
         action="store_true",
         help="Do not delete other files already present in --out",
     )
     args = parser.parse_args()
+    if args.full:
+        args.files = list(dict.fromkeys([*args.files, *FULL_FILES]))
 
     invalid = [f for f in args.files if f not in REQUIRED_FILES and f not in UNUSED_FILES]
     if invalid:
@@ -163,7 +188,7 @@ def main() -> int:
         prune_data_dir(args.out, keep=tuple(args.files))
 
     print("Done. Raw data in", args.out)
-    print_disk_hint()
+    print_disk_hint(args.full)
     return 0
 
 

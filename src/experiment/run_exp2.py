@@ -27,7 +27,18 @@ def _row_metrics(row: dict, metrics: dict) -> None:
         row[k] = v
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    import argparse
+
+    ap = argparse.ArgumentParser(description="Exp2: ratings_small (default) or the FULL ratings.csv")
+    ap.add_argument("--dataset", choices=("small", "full"), default="small")
+    args, rest = ap.parse_known_args(argv)
+    if args.dataset == "full":
+        # full mode: results go to results/full/ ; extra flags are passed to src.full.run_full
+        from src.full.run_full import main as full_main
+
+        full_main(["--exp", "2", *rest])
+        return
     set_seed(config.RANDOM_SEED)
     _ratings, movies, bundle = load_or_preprocess(with_val=True)
     tuned = tune_hyperparameters(bundle)

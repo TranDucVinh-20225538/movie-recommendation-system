@@ -385,11 +385,87 @@ High-rating variant: see `*_rel4` columns in CSV (658 users with ≥1 relevant t
 
 ---
 
+## Full dataset (ratings.csv, ~26M ratings)
+
+A second mode runs the same comparison on the **full** `ratings.csv` (26,024,289 ratings, 270,896 users, 45,115 movies). It lives in `src/full/` and writes to **`results/full/`**; the `ratings_small` code and results above are untouched. (`results/full_sample/` is only a smoke test on a 10% user sample.)
+
+### How to run (one command)
+
+```bash
+bash scripts/run_full.sh                    # venv + deps + download if missing + Exp1 + Exp2 -> results/full/
+THREADS=2 bash scripts/run_full.sh          # fewer CPU threads (default 4)
+bash scripts/run_full.sh --exp 1            # only Exp1   (all flags: python -m src.full.run_full --help)
+bash scripts/run_full.sh --user-frac 0.1 --out results/full_sample    # quick smoke test
+# equivalent entry points:
+python -m src.experiment.run_exp1 --dataset full      # (small is the default)
+python -m src.experiment.run_exp2 --dataset full
+python scripts/download_data.py --source huggingface --full   # ratings.csv (710 MB) + links.csv
+```
+
+The script skips the download when the CSVs already exist in `data/raw/`, runs with `nice -n 10` (and `caffeinate` on macOS), and runs methods one at a time. Works on macOS (Apple Silicon) and Linux; needs `implicit` and `numba` (both ship wheels; if `implicit` must compile on macOS: `brew install libomp`).
+
+### Preprocessing / split (differences from small mode)
+
+- `ratings.csv` is streamed in chunks into flat `int32/float32` numpy arrays (no per-rating Python objects); loading peaks at ~1.7 GB.
+- Iterative filter: users with **< 20** ratings and movies with **< 20** ratings are removed until stable (small mode uses 5/5).
+- Same per-user temporal 80/20 split; test restricted to train items ("warm"). Content TF-IDF uses the full `links.csv` for movieId -> tmdbId.
+- Top-K: **10,000 randomly sampled test users** (seed 42); ground truth = first up-to-10 test movies in time order; K = 5, 10, 20. RMSE/MAE use **all** warm test rows.
+- Hyper-parameters are reused from `results/tuned_params.json` (SVD dim 64, ALS dim 64, alpha 12, 20 iterations, reg 0.08). No retuning.
+
+Counts (measured with the loader on the real file):
+
+| Stage | Ratings | Users | Movies |
+|-------|--------:|------:|-------:|
+| Raw `ratings.csv` | 26,024,289 | 270,896 | 45,115 |
+| After filter (>= 20 / user, >= 20 / movie) | 24,709,996 | 166,317 | 16,705 |
+| Train (80% per user) | 19,702,542 | 166,317 | 16,705 |
+| Warm test (20% per user) | 5,007,454 | 166,317 | - |
+
+### Methods on the full data
+
+| Method | Status | Notes |
+|--------|--------|-------|
+| GlobalMean, UserItemBias | run | same shrunk-bias formula, vectorized |
+| Popular | run | Top-K |
+| ALS | run | `implicit`, confidence 1 + alpha * rating, float32, `num_threads` = `--threads` |
+| SVD (biased MF) | run | The pure-Python SGD of `src/models/svd.py` is far too slow for ~20M ratings, so full mode uses a **numba SGD biased-MF** (`src/full/models.py`, serial = deterministic, 20 epochs, lr 0.007 x 0.93/epoch, reg 0.02). RMSE/MAE + Top-K (`SVD_topk`) |
+| Item-kNN | run, **restricted** | exact cosine on the **5,000 most popular** train movies (chunked dense products), recommends only among them (`--knn-items`) |
+| Content TF-IDF | run | rating-weighted profiles, built only for the evaluated users |
+| User-kNN | **skipped** | needs a ~166k x 166k user-user similarity (~110 GB dense) |
+| Exp2 | run | 10/25/50/100% of each user's train history for UserItemBias, Popular, ALS, SVD; train times recorded (100% row reuses Exp1) |
+
+Item-kNN rating prediction and the `_rel4` Top-K variant are not computed in full mode.
+
+### Runtime / memory
+
+The numbers below come from **sample runs on a 4-thread Linux box**, not from the full run (the full run is meant for your machine). Peak RSS grew linearly with data: 0.9 GB (1.8M train rows, 10% of users), 1.3 GB (5.8M), 1.8 GB (~11.6M); extrapolated peak for the full data (19.7M train rows) is **~2.5-3 GB**, far under 6-7 GB. Largest single steps: content table (~0.6 GB), ALS/SVD fit, item-kNN (one 20k-user dense chunk, ~0.4 GB).
+
+Expected full-data time at 4 threads: ALS ~35-60 s, SVD ~1.5-2.5 min, item-kNN ~0.5-1 min, content ~1 min; whole run (Exp1 + Exp2) roughly **10-20 minutes** plus the content-table build (~20-60 s, cached in `data/processed/full/`). Disk: ~0.95 GB in `data/raw/`.
+
+### Smoke-test results (10% random user sample — NOT the full results)
+
+16,429 users, 7,544 movies, 1.84M train / 0.47M test rows (`results/full_sample/`).
+
+| method | RMSE | MAE | P@10 | R@10 | NDCG@10 |
+|--------|-----:|----:|-----:|-----:|--------:|
+| GlobalMean | 1.054 | 0.830 | | | |
+| UserItemBias | 0.893 | 0.680 | | | |
+| SVD | 0.840 | 0.637 | | | |
+| Popular | | | 0.038 | 0.047 | 0.047 |
+| ALS | | | 0.052 | 0.065 | 0.059 |
+| ItemKNN (top-5000) | | | 0.061 | 0.076 | 0.075 |
+| ContentTFIDF | | | 0.014 | 0.017 | 0.019 |
+| SVD_topk | | | 0.010 | 0.012 | 0.012 |
+
+The real tables will be in `results/full/exp1_results.md` and `results/full/exp2_results.md` after you run the script.
+
+---
+
 ## Skipped / future work
 
 - Neural Collaborative Filtering (NCF)  
 - Hybrid CF + content  
-- Full `ratings.csv` (~26M)  
+- Full ratings.csv (~26M): done, see the Full dataset section above
 - Reinforcement-learning recommenders (survey only)
 
 ---
