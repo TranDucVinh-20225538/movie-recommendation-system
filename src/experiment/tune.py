@@ -8,6 +8,7 @@ from src.experiment.common import topk_metrics_on_test, user_seen_items
 from src.metrics import build_topk_ground_truth, evaluate_topk
 from src.models.als import ImplicitALS
 from src.models.knn import ItemKNN, UserKNN
+from src.models.ncf import NCFRecommender
 from src.models.svd import MatrixFactorizationSVD
 from src.split import SplitBundle
 from src.utils import set_seed
@@ -46,6 +47,8 @@ def tune_hyperparameters(bundle: SplitBundle) -> dict:
             "ALS_LATENT_DIM": config.ALS_LATENT_DIM,
             "ALS_ALPHA": config.ALS_ALPHA,
             "ALS_ITERATIONS": config.ALS_ITERATIONS,
+            "NCF_NEGATIVES": config.NCF_NEGATIVES,
+            "NCF_EPOCHS": config.NCF_EPOCHS,
             "note": "validation empty; using defaults",
         }
 
@@ -83,16 +86,30 @@ def tune_hyperparameters(bundle: SplitBundle) -> dict:
                 best_als_ndcg = ndcg
                 best_als = (dim, alpha, 20)
 
+    best_ncf = (config.NCF_NEGATIVES, config.NCF_EPOCHS)
+    best_ncf_ndcg = -1.0
+    for neg in (4, 8):
+        for ep in (6, 8, 12):
+            ncf = NCFRecommender(task="topk", num_negatives=neg, n_epochs=ep).fit(val_train)
+            recs = {u: ncf.recommend(u, seen[u], k=config.RECOMMEND_MAX_K) for u in gt if u in seen}
+            ndcg = evaluate_topk(recs, gt).get("NDCG@10", 0.0)
+            if ndcg > best_ncf_ndcg:
+                best_ncf_ndcg = ndcg
+                best_ncf = (neg, ep)
+
     tuned = {
         "KNN_NEIGHBORS": best_knn_k,
         "SVD_LATENT_DIM": best_svd_dim,
         "ALS_LATENT_DIM": best_als[0],
         "ALS_ALPHA": best_als[1],
         "ALS_ITERATIONS": best_als[2],
+        "NCF_NEGATIVES": best_ncf[0],
+        "NCF_EPOCHS": best_ncf[1],
         "val_ndcg@10": {
             "UserKNN": best_knn_ndcg,
             "SVD": best_svd_ndcg,
             "ALS": best_als_ndcg,
+            "NCF_topk": best_ncf_ndcg,
         },
     }
     config.RESULTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -107,3 +124,5 @@ def apply_tuned_params(tuned: dict) -> None:
     config.ALS_LATENT_DIM = int(tuned["ALS_LATENT_DIM"])
     config.ALS_ALPHA = float(tuned["ALS_ALPHA"])
     config.ALS_ITERATIONS = int(tuned.get("ALS_ITERATIONS", config.ALS_ITERATIONS))
+    config.NCF_NEGATIVES = int(tuned.get("NCF_NEGATIVES", config.NCF_NEGATIVES))
+    config.NCF_EPOCHS = int(tuned.get("NCF_EPOCHS", config.NCF_EPOCHS))

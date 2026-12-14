@@ -18,7 +18,7 @@ This README has **shared setup** plus **four member sections**: Part 1 Baselines
 | Trần Đức Vinh | 20225538 | Baselines (GlobalMean, UserItemBias, Popular); experiment and report setup (data split, evaluation pipeline, report) |
 | Nguyen Minh Quan | 20225520 | Collaborative filtering (user/item kNN, SVD, ALS, EASE) |
 | Nguyễn Lê Hoàng | 20235499 | Content-based filtering (Content TF-IDF) |
-| Trịnh Nhật Hưng | 202400107 | Deep learning component (NCF, proposed as optional in the proposal) |
+| Trịnh Nhật Hưng | 202400107 | Deep learning component (NCF / NeuMF for rating prediction & Top-K on `ratings_small`) |
 
 ---
 
@@ -31,7 +31,7 @@ This README has **shared setup** plus **four member sections**: Part 1 Baselines
 | `src/split.py` | **Per-user** temporal train/test |
 | `src/metrics.py` | Metrics + two Top-K ground-truth variants |
 | `src/models/` | All algorithms |
-| `src/experiment/tune.py` | Light validation tuning (kNN *k*, SVD/ALS size) |
+| `src/experiment/tune.py` | Light validation tuning (kNN *k*, SVD/ALS size, NCF negatives/epochs) |
 | `src/experiment/run_exp1.py` / `run_exp2.py` | Experiments |
 | `results/` | Tables, plots, `split_stats.json`, `tuned_params.json` |
 
@@ -383,13 +383,64 @@ Cold-start items with metadata; no crowd needed at serve time. Weaker than CF on
 
 **Member:** Trịnh Nhật Hưng (202400107)
 
-### Scope
+### Idea
 
-Deep learning component (NCF, proposed as optional in the proposal). The proposal listed Neural Collaborative Filtering as optional ("if there is time"), following the recommender-system chapter of Dive into Deep Learning.
+**Neural Collaborative Filtering (NeuMF, D2L / He et al. 2017)** fusing a **GMF** branch (element-wise product of user/item embeddings) and an **MLP** branch (concatenated embeddings through dense ReLU + Dropout layers) in PyTorch:
 
-### Status
+- **Rating prediction (`NCF`):** linear head predicting zero-centered ratings trained with `MSELoss` and AdamW.  
+- **Top-K recommendation (`NCF_topk`):** `BCEWithLogitsLoss` with per-epoch vectorized negative sampling (`num_negatives` unobserved items per positive interaction).
 
-No deep-learning model was implemented in this repository: there is no NCF code and no deep-learning results, so none are reported here. The published deep models Mult-VAE and RecVAE appear in the comparison with published results only as reference numbers copied from the papers; we did not train them.
+### Code
+
+`src/models/ncf.py` (`_NeuMF`, `NCFRecommender`) · `ratings_small` scope (`Exp1` + `Exp2`).  
+*(Published deep models Mult-VAE and RecVAE in the full-dataset benchmark table remain reference numbers copied from their papers; we did not train them.)*
+
+### Run this part only
+
+```bash
+PYTHONPATH=. python3 -c "
+from src.experiment.common import load_or_preprocess, rating_metrics_on_test, topk_metrics_on_test
+from src.models.ncf import NCFRecommender
+from src import config
+_, _, b = load_or_preprocess()
+ncf_r = NCFRecommender(task='rating', n_epochs=config.NCF_RATING_EPOCHS, reg=config.NCF_RATING_REG, batch_size=1024).fit(b.train)
+ncf_k = NCFRecommender(task='topk', n_epochs=config.NCF_EPOCHS, num_negatives=config.NCF_NEGATIVES).fit(b.train)
+print('NCF', rating_metrics_on_test(ncf_r, b.test_warm))
+print('NCF_topk', topk_metrics_on_test(ncf_k, b.train, b.test_warm))
+"
+```
+
+### Hyperparameters (after tuning)
+
+| Param | Value |
+|-------|------:|
+| `NCF_GMF_DIM` / `NCF_MLP_DIM` | 32 / 32 |
+| `NCF_MLP_LAYERS` / `NCF_DROPOUT` | `(64, 32, 16)` / 0.2 |
+| `NCF_LR` | 1e-3 |
+| `NCF_RATING_EPOCHS` / `NCF_RATING_REG` | 6 / 1e-2 |
+| `NCF_EPOCHS` / `NCF_NEGATIVES` / `NCF_REG` (Top-K, tuned) | 8 / 8 / 1e-3 |
+
+### Exp1 results
+
+| Method | RMSE | MAE | NDCG@10 | P@10 | R@10 | NDCG@10_rel4 |
+|--------|-----:|----:|--------:|-----:|-----:|-------------:|
+| **NCF (rating)** | **0.885** | **0.673** | — | — | — | — |
+| **NCF_topk** | — | — | **0.072** | **0.060** | 0.075 | 0.076 |
+
+**NCF** achieves the best rating accuracy (**0.885** RMSE, beating `UserItemBias` 0.905 and `SVD` 0.918), and **NCF_topk** achieves the highest `NDCG@10` (**0.072**, ahead of `UserKNN_topk` 0.071 and `ALS` 0.064).
+
+### Exp2
+
+| Train % | `NCF` RMSE | `NCF` MAE | `NCF_topk` NDCG@10 | `NCF_topk` P@10 |
+|--------:|-----------:|----------:|-------------------:|----------------:|
+| 10% | 1.045 | 0.828 | 0.026 | 0.022 |
+| 25% | 1.017 | 0.784 | 0.027 | 0.023 |
+| 50% | **0.956** | 0.733 | **0.040** | **0.035** |
+| 100% | **0.885** | **0.673** | **0.072** | **0.060** |
+
+### Strengths / limitations
+
+Captures non-linear user–item interactions for both explicit rating prediction and implicit Top-K ranking; fast on GPU (~0.8s rating / ~5.4s Top-K on `ratings_small`). Needs careful regularization/early epoch stopping on small data and negative sampling tuning; not extended to the 26M full `ratings.csv` pipeline.
 
 ---
 
@@ -399,21 +450,23 @@ No deep-learning model was implemented in this repository: there is no NCF code 
 
 | method | RMSE | MAE | NDCG@10 | P@10 | R@10 |
 |--------|-----:|----:|--------:|-----:|-----:|
-| GlobalMean | 1.052 | 0.835 | | | |
-| UserItemBias | **0.905** | **0.690** | | | |
-| UserKNN | 0.986 | 0.766 | | | |
-| ItemKNN | 0.914 | 0.703 | | | |
-| SVD | 0.917 | 0.703 | | | |
+| GlobalMean | 1.053 | 0.836 | | | |
+| UserItemBias | 0.905 | 0.690 | | | |
+| UserKNN | 0.987 | 0.767 | | | |
+| ItemKNN | 0.914 | 0.704 | | | |
+| SVD | 0.918 | 0.703 | | | |
+| **NCF** | **0.885** | **0.673** | | | |
 | Popular | | | 0.045 | 0.037 | 0.046 |
-| ALS | | | 0.062 | 0.053 | 0.069 |
+| ALS | | | 0.064 | 0.054 | 0.070 |
 | ContentTFIDF | | | 0.023 | 0.019 | 0.021 |
-| **UserKNN_topk** | | | **0.072** | **0.060** | **0.076** |
-| ItemKNN_topk | | | 0.031 | 0.029 | 0.036 |
-| SVD_topk | | | 0.015 | 0.012 | 0.015 |
+| **NCF_topk** | | | **0.072** | **0.060** | 0.075 |
+| UserKNN_topk | | | 0.071 | 0.059 | **0.075** |
+| ItemKNN_topk | | | 0.030 | 0.028 | 0.034 |
+| SVD_topk | | | 0.016 | 0.012 | 0.015 |
 
-**Sanity:** **UserKNN_topk** and **ALS** beat **Popular** on NDCG@10. **ItemKNN_topk** and **SVD_topk** lag Popular (ranking vs RMSE / incomplete neighbor aggregation before fix).
+**Sanity:** **NCF_topk**, **UserKNN_topk**, and **ALS** beat **Popular** on NDCG@10. **ItemKNN_topk** and **SVD_topk** lag Popular (ranking vs RMSE / incomplete neighbor aggregation before fix).
 
-High-rating variant: see `*_rel4` columns in CSV (658 users with ≥1 relevant test movie).
+High-rating variant: see `*_rel4` columns in CSV (659 users with ≥1 relevant test movie).
 
 ---
 
@@ -423,7 +476,7 @@ High-rating variant: see `*_rel4` columns in CSV (658 users with ≥1 relevant t
 - All listed methods produce metrics at **every** fraction (`results/exp2_results.csv`).  
 - Plots: `results/exp2_plots.png`, `results/exp2_training_time.png`.
 
-**Trend:** RMSE improves toward **0.905** (bias) / **0.917** (SVD) at 100% train; ALS NDCG@10 grows from ~0.009 (10%) to **0.062** (100%); UserKNN_topk from **0.016** to **0.072**.
+**Trend:** RMSE improves toward **0.885** (NCF) / **0.905** (bias) / **0.918** (SVD) at 100% train; NCF_topk NDCG@10 grows from **0.026** (10%) to **0.072** (100%), ALS from ~0.011 to **0.064**, and UserKNN_topk from **0.016** to **0.071**.
 
 ---
 
@@ -584,7 +637,7 @@ Final run on the Mac (Apple silicon, 10 cores, 16 GB RAM, 4 threads, nice 10): E
 
 ## Skipped / future work
 
-- Neural Collaborative Filtering (NCF): not implemented, no results  
+- Neural Collaborative Filtering (NCF): implemented on `ratings_small` (Part 4); not extended to full `ratings.csv` (~26M)  
 - Hybrid CF + content  
 - Full ratings.csv (~26M): done, see the Full dataset section above
 - Reinforcement-learning recommenders (survey only)

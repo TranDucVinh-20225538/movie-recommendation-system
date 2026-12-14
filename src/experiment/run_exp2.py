@@ -16,6 +16,7 @@ from src.models.als import ImplicitALS
 from src.models.baselines import BiasedBaseline, MostPopularRecommender
 from src.models.content import ContentBasedRecommender
 from src.models.knn import UserKNN
+from src.models.ncf import NCFRecommender
 from src.models.svd import MatrixFactorizationSVD
 from src.experiment.tune import apply_tuned_params, tune_hyperparameters
 from src.split import subsample_train_per_user
@@ -53,6 +54,16 @@ def main(argv: list[str] | None = None) -> None:
         t0_models = [
             ("UserItemBias", "rating", lambda: BiasedBaseline().fit(train_sub)),
             ("SVD", "rating", lambda: MatrixFactorizationSVD(n_factors=config.SVD_LATENT_DIM).fit(train_sub)),
+            (
+                "NCF",
+                "rating",
+                lambda: NCFRecommender(
+                    task="rating",
+                    n_epochs=config.NCF_RATING_EPOCHS,
+                    reg=config.NCF_RATING_REG,
+                    batch_size=1024,
+                ).fit(train_sub),
+            ),
             ("Popular", "topk", lambda: MostPopularRecommender().fit(train_sub)),
             (
                 "ALS",
@@ -65,6 +76,15 @@ def main(argv: list[str] | None = None) -> None:
             ),
             ("UserKNN_topk", "topk", lambda: UserKNN(k_neighbors=config.KNN_NEIGHBORS).fit(train_sub)),
             ("ContentTFIDF", "topk", lambda: ContentBasedRecommender().fit(movies, train_sub)),
+            (
+                "NCF_topk",
+                "topk",
+                lambda: NCFRecommender(
+                    task="topk",
+                    n_epochs=config.NCF_EPOCHS,
+                    num_negatives=config.NCF_NEGATIVES,
+                ).fit(train_sub),
+            ),
         ]
 
         import time

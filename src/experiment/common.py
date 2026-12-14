@@ -17,6 +17,7 @@ from src.models.als import ImplicitALS
 from src.models.baselines import BiasedBaseline, GlobalMeanBaseline, MostPopularRecommender
 from src.models.content import ContentBasedRecommender
 from src.models.knn import ItemKNN, UserKNN
+from src.models.ncf import NCFRecommender
 from src.models.svd import MatrixFactorizationSVD
 from src.split import SplitBundle, subsample_train_per_user
 from src.utils import set_seed
@@ -108,6 +109,18 @@ def run_all_models(
     results.append(row)
 
     t0 = time.perf_counter()
+    ncf_rating = NCFRecommender(
+        task="rating",
+        n_epochs=config.NCF_RATING_EPOCHS,
+        reg=config.NCF_RATING_REG,
+        batch_size=1024,
+    ).fit(train)
+    timings["NCF"] = time.perf_counter() - t0
+    row = {"method": "NCF", "type": "rating"}
+    row.update(rating_metrics_on_test(ncf_rating, test_warm))
+    results.append(row)
+
+    t0 = time.perf_counter()
     pop = MostPopularRecommender().fit(train)
     timings["Popular"] = time.perf_counter() - t0
     row = {"method": "Popular", "type": "topk"}
@@ -131,6 +144,17 @@ def run_all_models(
     timings["ContentTFIDF"] = time.perf_counter() - t0
     row = {"method": "ContentTFIDF", "type": "topk"}
     row.update(topk_metrics_on_test(cb, train, test_warm))
+    results.append(row)
+
+    t0 = time.perf_counter()
+    ncf_topk = NCFRecommender(
+        task="topk",
+        n_epochs=config.NCF_EPOCHS,
+        num_negatives=config.NCF_NEGATIVES,
+    ).fit(train)
+    timings["NCF_topk"] = time.perf_counter() - t0
+    row = {"method": "NCF_topk", "type": "topk"}
+    row.update(topk_metrics_on_test(ncf_topk, train, test_warm))
     results.append(row)
 
     for name, model in [

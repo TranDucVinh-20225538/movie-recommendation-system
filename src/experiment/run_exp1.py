@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> None:
     rows, timings = run_all_models(bundle.train, bundle.test_warm, movies)
     for row in rows:
         base = row["method"].replace("_topk", "")
-        row["train_seconds"] = timings.get(base, None)
+        row["train_seconds"] = timings.get(row["method"], timings.get(base, None))
 
     config.RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     df = pd.DataFrame(rows)
