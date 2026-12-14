@@ -49,9 +49,28 @@ December 2026
 \end{titlepage}
 
 \tableofcontents
-\newpage
+%%%%%%%%%%%%%%%%%%%% MEMBER CONTRIBUTIONS %%%%%%%%%%%%%%%%%%%%
+\section*{Member contributions}
+\addcontentsline{toc}{section}{Member contributions}
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}llp{9.6cm}@{}}
+\toprule
+\textbf{Member} & \textbf{Student ID} & \textbf{Contribution}\\
+\midrule
+Trần Đức Vinh & 20225538 & Baselines (GlobalMean, UserItemBias, Popular); \\
+ & & experiment and report setup (data split, evaluation pipeline, report)\\
+Nguyen Minh Quan & 20225520 & Collaborative filtering (user/item kNN, SVD, ALS, EASE)\\
+Nguyễn Lê Hoàng & 20235499 & Content-based filtering (Content TF-IDF)\\
+Trịnh Nhật Hưng & 202400107 & Deep learning component (NCF, proposed as optional in the proposal)\\
+\bottomrule
+\end{tabular}
+\caption{Division of work in Group 19.}
+\end{table}
+\vspace{1em}
 
-%%%%%%%%%%%%%%%%%%%% 1 INTRO %%%%%%%%%%%%%%%%%%%%
+
+
 \section{Introduction}
 Streaming sites list far more movies than anyone can browse, so platforms such as Netflix or YouTube recommend what to watch next from what a user has rated or watched before. In our project proposal (26 October 2026) we chose to study the common families of recommenders on real web data and to see which of them works best.
 
@@ -128,7 +147,7 @@ EASE~\cite{steck2019} is a linear item–item model with a closed-form solution.
 Genres, overview, keywords, cast and director are concatenated into one text per movie and converted to TF-IDF vectors (20\,000 features, English stop words)~\cite{viblo}. A user profile is the rating-weighted average of the TF-IDF vectors of the movies the user liked (rating $\geq 4$, weight $=r-3$); in the strong-generalization setting, where only binary data exist, it is the mean vector of the fold-in movies. Movies are ranked by cosine similarity to the profile. 99.74\% of the evaluated users received recommendations in the temporal setting.
 
 \subsection{Not implemented}
-Neural collaborative filtering (D2L~\cite{d2l}) and a hybrid CF/content model were optional in the proposal and were not done. Reinforcement-learning recommenders (survey by Afsar et al.~\cite{afsar2021}) are only discussed.
+Neural collaborative filtering (D2L~\cite{d2l}) was an optional deep learning component of the proposal, and a hybrid CF/content model was optional too; neither was implemented, so no results are reported for them. Reinforcement-learning recommenders (survey by Afsar et al.~\cite{afsar2021}) are only discussed.
 
 %%%%%%%%%%%%%%%%%%%% 4 DESIGN %%%%%%%%%%%%%%%%%%%%
 \section{Experimental design}

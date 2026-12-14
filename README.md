@@ -7,7 +7,18 @@ We compare classic recommenders on [The Movies Dataset](https://www.kaggle.com/d
 1. **Rating prediction** — RMSE, MAE on warm test pairs  
 2. **Top-K recommendation** — unseen movies only; Precision@K, Recall@K, NDCG@K (K = 5, 10, 20)
 
-This README has **shared setup** plus **four member-owned sections** (Baselines, Neighborhood CF, Matrix Factorization, Content-Based).
+This README has **shared setup** plus **four member sections**: Part 1 Baselines and experiment/report setup (Trần Đức Vinh), Part 2 Collaborative filtering (Nguyen Minh Quan), Part 3 Content-based filtering (Nguyễn Lê Hoàng), Part 4 Deep learning (Trịnh Nhật Hưng).
+
+---
+
+## Member contributions
+
+| Member | Student ID | Contribution |
+|--------|-----------:|--------------|
+| Trần Đức Vinh | 20225538 | Baselines (GlobalMean, UserItemBias, Popular); experiment and report setup (data split, evaluation pipeline, report) |
+| Nguyen Minh Quan | 20225520 | Collaborative filtering (user/item kNN, SVD, ALS, EASE) |
+| Nguyễn Lê Hoàng | 20235499 | Content-based filtering (Content TF-IDF) |
+| Trịnh Nhật Hưng | 202400107 | Deep learning component (NCF, proposed as optional in the proposal) |
 
 ---
 
@@ -132,19 +143,21 @@ Seed: `RANDOM_SEED = 42` in `src/config.py`.
 
 ---
 
-# Part 1 — Baselines
+# Part 1 — Baselines and experiment/report setup
 
-**Owner:** *Member 1*
+**Member:** Trần Đức Vinh (20225538)
 
-### Idea
+### Baselines
+
+#### Idea
 
 Global mean; **user + item bias** for ratings; **most popular** unseen movies for Top-K.
 
-### Code
+#### Code
 
 `src/models/baselines.py` · Exp2: `UserItemBias`, `Popular`
 
-### Run this part only
+#### Run this part only
 
 ```bash
 PYTHONPATH=. python3 -c "
@@ -157,11 +170,11 @@ print(topk_metrics_on_test(MostPopularRecommender().fit(b.train), b.train, b.tes
 "
 ```
 
-### Hyperparameters
+#### Hyperparameters
 
 Bias shrinkage `reg = 5.0` in `BiasedBaseline`.
 
-### Exp1 results (full train)
+#### Exp1 results (full train)
 
 | Method | RMSE | MAE | NDCG@10 | P@10 |
 |--------|-----:|----:|--------:|-----:|
@@ -169,7 +182,7 @@ Bias shrinkage `reg = 5.0` in `BiasedBaseline`.
 | UserItemBias | **0.905** | **0.690** | — | — |
 | Popular | — | — | 0.045 | 0.037 |
 
-### Exp2 (UserItemBias RMSE / Popular NDCG@10)
+#### Exp2 (UserItemBias RMSE / Popular NDCG@10)
 
 | Train % | RMSE | Popular NDCG@10 |
 |--------:|-----:|----------------:|
@@ -178,25 +191,37 @@ Bias shrinkage `reg = 5.0` in `BiasedBaseline`.
 | 50% | 0.956 | 0.032 |
 | 100% | **0.905** | **0.045** |
 
-### Strengths / limitations
+#### Strengths / limitations
 
 Strong, fast rating baselines; Popular is a serious Top-K baseline. No deep personalization beyond biases / counts.
 
+#### Experiment and report setup
+
+Shared work owned by this part: dataset download and preprocessing, the **per-user temporal split**, the metrics and tuning code, the experiment runners and the report.
+
+- Data split and evaluation: `src/split.py`, `src/metrics.py`, `src/experiment/run_exp1.py`, `run_exp2.py`, full-data pipeline `src/full/`
+- Report: `report/Report_19_movie_recommendation.pdf` (source `report/main.tex`)
+- Details are in the **Shared** sections above and in the full-dataset section below.
+
 ---
 
-# Part 2 — Neighborhood collaborative filtering
+# Part 2 — Collaborative filtering
 
-**Owner:** *Member 2*
+**Member:** Nguyen Minh Quan (20225520)
 
-### Idea
+Neighbourhood methods (user-kNN, item-kNN), matrix factorization (SVD, ALS) and EASE.
+
+### Neighbourhood collaborative filtering (kNN)
+
+#### Idea
 
 **User-based** and **item-based kNN** with **cosine similarity** on the rating matrix; predict or rank from neighbors.
 
-### Code
+#### Code
 
 `src/models/knn.py`, `src/matrices.py`
 
-### Run this part only
+#### Run this part only
 
 ```bash
 PYTHONPATH=. python3 -c "
@@ -212,11 +237,11 @@ print('ItemKNN_topk', topk_metrics_on_test(ik, b.train, b.test_warm))
 "
 ```
 
-### Hyperparameters
+#### Hyperparameters
 
 `KNN_NEIGHBORS = 50` (tuned on validation; was 40).
 
-### Exp1 results
+#### Exp1 results
 
 | Method | RMSE | MAE | NDCG@10 | P@10 |
 |--------|-----:|----:|--------:|-----:|
@@ -227,30 +252,28 @@ print('ItemKNN_topk', topk_metrics_on_test(ik, b.train, b.test_warm))
 
 **User-kNN** is the **best Top-K method** in Exp1. Item-kNN improved after the aggregation fix but stays below Popular on NDCG (sparse item space).
 
-### Exp2
+#### Exp2
 
 See `UserKNN_topk` in `results/exp2_results.csv` (NDCG@10 rises from **0.016** at 10% train to **0.072** at 100%).
 
-### Strengths / limitations
+#### Strengths / limitations
 
 Interpretable; user-kNN excels here. Item similarity matrix is memory-heavy; item-kNN ranking weaker than user-kNN on this data.
 
 ---
 
-# Part 3 — Matrix factorization
+### Matrix factorization (SVD, ALS)
 
-**Owner:** *Member 3*
-
-### Idea
+#### Idea
 
 - **SVD (biased MF, SGD):** minimize squared error on ratings.  
 - **ALS (implicit):** confidence `1 + α × rating` on observed entries; Top-K from latent dot products (`implicit` library).
 
-### Code
+#### Code
 
 `src/models/svd.py`, `src/models/als.py`
 
-### Run this part only
+#### Run this part only
 
 ```bash
 PYTHONPATH=. python3 -c "
@@ -268,7 +291,7 @@ print('ALS_topk', topk_metrics_on_test(als, b.train, b.test_warm))
 "
 ```
 
-### Hyperparameters (after tuning)
+#### Hyperparameters (after tuning)
 
 | Param | Value |
 |-------|------:|
@@ -279,7 +302,7 @@ print('ALS_topk', topk_metrics_on_test(als, b.train, b.test_warm))
 | `ALS_ITERATIONS` | 20 |
 | `ALS_REG` | 0.08 |
 
-### Exp1 results
+#### Exp1 results
 
 | Method | RMSE | MAE | NDCG@10 | P@10 |
 |--------|-----:|----:|--------:|-----:|
@@ -290,7 +313,7 @@ print('ALS_topk', topk_metrics_on_test(als, b.train, b.test_warm))
 
 **ALS beats Popular** on NDCG@10 and P@10 after the `implicit` fix. **SVD_topk** is still below Popular: SVD is trained for **RMSE**, not ranking.
 
-### Exp2 (100% train)
+#### Exp2 (100% train)
 
 | | SVD RMSE | ALS NDCG@10 | Popular NDCG@10 |
 |--|---------:|------------:|----------------:|
@@ -298,15 +321,21 @@ print('ALS_topk', topk_metrics_on_test(als, b.train, b.test_warm))
 
 ALS and UserKNN improve with more data at all fractions in `exp2_results.csv`.
 
-### Strengths / limitations
+#### Strengths / limitations
 
 SVD/ALS scale; ALS is fast with `implicit`. SVD ranking needs extra objectives or re-ranking to match kNN/ALS on Top-K.
 
 ---
 
-# Part 4 — Content-based filtering
+### EASE and the full dataset
 
-**Owner:** *Member 4*
+On the full dataset (`ratings.csv`, ~26M ratings) the collaborative-filtering methods are item-kNN, SVD, ALS (including tuned ALS) and EASE; user-kNN is skipped there because a dense user-user similarity matrix would need about 110 GB of RAM. See **Full dataset** below for the results: EASE is the best Top-K method (strong-generalization NDCG@10 0.2930), and SVD is the best rating predictor (RMSE 0.8044).
+
+---
+
+# Part 3 — Content-based filtering
+
+**Member:** Nguyễn Lê Hoàng (20235499)
 
 ### Idea
 
@@ -348,6 +377,19 @@ Content TF-IDF at 100% train: NDCG@10 **0.023** (`exp2_results.csv`).
 ### Strengths / limitations
 
 Cold-start items with metadata; no crowd needed at serve time. Weaker than CF on accuracy here; bag-of-words misses nuance.
+
+---
+# Part 4 — Deep learning
+
+**Member:** Trịnh Nhật Hưng (202400107)
+
+### Scope
+
+Deep learning component (NCF, proposed as optional in the proposal). The proposal listed Neural Collaborative Filtering as optional ("if there is time"), following the recommender-system chapter of Dive into Deep Learning.
+
+### Status
+
+No deep-learning model was implemented in this repository: there is no NCF code and no deep-learning results, so none are reported here. The published deep models Mult-VAE and RecVAE appear in the comparison with published results only as reference numbers copied from the papers; we did not train them.
 
 ---
 
@@ -542,7 +584,7 @@ Final run on the Mac (Apple silicon, 10 cores, 16 GB RAM, 4 threads, nice 10): E
 
 ## Skipped / future work
 
-- Neural Collaborative Filtering (NCF)  
+- Neural Collaborative Filtering (NCF): not implemented, no results  
 - Hybrid CF + content  
 - Full ratings.csv (~26M): done, see the Full dataset section above
 - Reinforcement-learning recommenders (survey only)
