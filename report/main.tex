@@ -1,316 +1,342 @@
 % !TEX program = xelatex
-\documentclass[12pt,a4paper]{article}
-
+\documentclass[11pt,a4paper]{article}
 \usepackage{fontspec}
-\usepackage{polyglossia}
-\setdefaultlanguage{vietnamese}
-\setotherlanguage{english}
-
 \setmainfont{DejaVu Serif}
 \setsansfont{DejaVu Sans}
-\setmonofont{DejaVu Sans Mono}
-
-\usepackage{geometry}
-\geometry{margin=2.5cm}
-\usepackage{graphicx}
-\usepackage{booktabs}
-\usepackage{amsmath}
-\usepackage{hyperref}
-\usepackage{float}
-\usepackage{caption}
-\usepackage{enumitem}
-
-\hypersetup{colorlinks=true, linkcolor=blue, urlcolor=blue}
+\setmonofont{DejaVu Sans Mono}[Scale=0.88]
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage[hyphens]{url}
+\usepackage{graphicx,booktabs,amsmath,amssymb,float,caption,enumitem,hyperref,microtype}
+\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue,citecolor=blue}
 \graphicspath{{figures/}}
-
-\title{\textbf{Hệ thống gợi ý phim}\\\large (Movie Recommender System)}
-\author{}
-\date{}
+\captionsetup{font=small,labelfont=bf}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+\renewcommand{\arraystretch}{1.08}
+\newcommand{\tabsize}{\small\setlength{\tabcolsep}{2.6pt}}
+\newcommand{\tabwide}{\small\setlength{\tabcolsep}{1.4pt}}
+\sloppy
 
 \begin{document}
 
+%%%%%%%%%%%%%%%%%%%% TITLE PAGE %%%%%%%%%%%%%%%%%%%%
 \begin{titlepage}
-  \centering
-  \vspace*{1.5cm}
-  {\LARGE \textbf{HỆ THỐNG GỢI Ý PHIM}\par}
-  \vspace{0.8cm}
-  {\large (Movie Recommender System)\par}
-  \vspace{1.5cm}
-  {\large \textbf{Báo cáo dự án môn Web Mining}\par}
-  \vspace{0.5cm}
-  {\large \textbf{Nhóm 19}\par}
-  \vspace{1.2cm}
-  \begin{tabular}{rl}
-    Thành viên 1: & \ldots \\
-    Thành viên 2: & \ldots \\
-    Thành viên 3: & \ldots \\
-    Thành viên 4: & \ldots \\
-  \end{tabular}
-  \vspace{1.2cm}
-
-  \begin{tabular}{|l|p{9cm}|}
-    \hline
-    \textbf{Thành viên} & \textbf{Phần phụ trách} \\
-    \hline
-    Thành viên 1 & Baseline (trung bình, bias, phổ biến) \\
-    Thành viên 2 & Collaborative Filtering láng giềng (user/item kNN) \\
-    Thành viên 3 & Matrix Factorization (SVD, ALS) \\
-    Thành viên 4 & Content-Based (TF-IDF) \\
-    \hline
-  \end{tabular}
-
-  \vfill
-  {\large Tháng 12/2026\par}
+\centering
+\vspace*{2cm}
+{\large Web Mining – Course Project Report\par}
+\vspace{1.2cm}
+{\Huge\bfseries Movie Recommendation System\par}
+\vspace{0.6cm}
+{\large Collaborative filtering, matrix factorization and content-based methods\\ on 26 million MovieLens ratings\par}
+\vspace{1.6cm}
+{\LARGE\bfseries Group 19\par}
+\vspace{1.2cm}
+\begin{tabular}{ll}
+\toprule
+\textbf{Member} & \textbf{Student ID}\\
+\midrule
+Nguyễn Lê Hoàng & 20235499\\
+Trịnh Nhật Hưng & 202400107\\
+Nguyen Minh Quan & 20225520\\
+Trần Đức Vinh & 20225538\\
+\bottomrule
+\end{tabular}
+\vfill
+{\normalsize Code, results and this report:\\
+\url{https://github.com/TranDucVinh-20225538/movie-recommendation-system}\par}
+\vspace{0.8cm}
+December 2026
 \end{titlepage}
 
 \tableofcontents
 \newpage
 
-%==============================================================================
-\section{Lí do chọn đề tài}
-%==============================================================================
+%%%%%%%%%%%%%%%%%%%% 1 INTRO %%%%%%%%%%%%%%%%%%%%
+\section{Introduction}
+Streaming sites list far more movies than anyone can browse, so platforms such as Netflix or YouTube recommend what to watch next from what a user has rated or watched before. In our project proposal (26 October 2026) we chose to study the common families of recommenders on real web data and to see which of them works best.
 
-Trên các nền tảng xem phim trực tuyến, số lượng phim rất lớn khiến người dùng khó chọn. Các hệ thống như Netflix hay YouTube dùng bộ gợi ý dựa trên lịch sử xem và đánh giá để đề xuất nội dung tiếp theo. Đề tài gắn trực tiếp với môn \textbf{Web Mining}: dữ liệu \emph{hành vi} (lịch sử chấm điểm trên web) kết hợp dữ liệu \emph{nội dung} (thể loại, mô tả, từ khóa, diễn viên).
-
-Nhóm muốn cài đặt và so sánh các hướng gợi ý phổ biến trên dữ liệu thật, đo bằng các chỉ số thống nhất. Bộ \emph{The Movies Dataset} trên Kaggle phù hợp vì có cả rating MovieLens và metadata TMDB.
-
-%==============================================================================
-\section{Phát biểu bài toán}
-%==============================================================================
-
-\textbf{Đầu vào:} lịch sử đánh giá (userId, movieId, rating, timestamp) và metadata phim.
-
-\textbf{Hai bài toán:}
-\begin{enumerate}[noitemsep]
-  \item \textbf{Dự đoán điểm} --- ước lượng số sao người dùng sẽ chấm cho một phim.
-  \item \textbf{Gợi ý Top-$K$} --- với mỗi người, đưa ra $K$ phim \emph{chưa từng đánh giá trong tập train} có khả năng được thích.
+\paragraph{Problem.} The input is a log of ratings $(u, i, r_{ui}, t_{ui})$: user $u$ rated movie $i$ with $r_{ui}\in\{0.5,1,\dots,5\}$ at time $t_{ui}$, plus a text description of every movie. The user–movie matrix is extremely sparse. We solve two tasks:
+\begin{enumerate}[nosep]
+  \item \textbf{Rating prediction:} predict the rating a user gives to a movie (metrics RMSE, MAE).
+  \item \textbf{Top-$K$ recommendation:} for each user, return $K$ movies the user has not seen and is likely to like (metrics Precision, Recall and NDCG at $K\in\{5,10,20\}$).
 \end{enumerate}
 
-Ma trận user--item rất thưa (mỗi người chỉ chấm một phần nhỏ phim). Đầu ra là điểm dự đoán và danh sách gợi ý; nhóm so sánh phương pháp và xem kết quả thay đổi khi tăng/giảm dữ liệu train (Exp2).
+\paragraph{What we did.} Following the proposal we implemented baselines (global mean, user/item bias, popularity), neighbourhood collaborative filtering (item-kNN; user-kNN only on the small data), matrix factorization (biased SVD for ratings, implicit ALS for ranking) and a content-based TF-IDF recommender. In addition we added three models that turned out to matter for Top-K quality: \textbf{EASE}, a \textbf{tuned ALS} and a \textbf{popularity-filtered SVD ranking}. All models were run on the \emph{full} dataset (26\,024\,289 ratings) on a single MacBook (Apple silicon, 16\,GB RAM). We run two experiments, as planned:
+\begin{itemize}[nosep]
+  \item \textbf{Exp1} compares all methods on the same data split.
+  \item \textbf{Exp2} trains on 10\%, 25\%, 50\% and 100\% of the training data and keeps the test set fixed.
+\end{itemize}
+Finally, we compare our numbers with published results on MovieLens (Section~\ref{sec:published}) as an extra check that our implementations are sound.
 
-%==============================================================================
-\section{Dữ liệu và tiền xử lý}
-%==============================================================================
+\paragraph{Evaluation protocols (important).} The proposal specifies a temporal split. We kept it for rating prediction and for Exp2. The \emph{only} change is that Top-K in Exp1 is reported mainly with the \textbf{strong-generalization protocol} of Liang et al.~\cite{liang2018} and Steck~\cite{steck2019} (10\,000 held-out test users never seen in training; each user's items split 80\% fold-in / 20\% target; ratings $\geq 4$ binarized). The reason is that Top-K on the temporal split is extremely hard: each user has about 10 relevant movies out of 16\,705 candidates, a random list obtains $P@10\approx 0.0006$, and absolute scores are tiny and not comparable with the literature. The temporal Top-K table is still included (Section~\ref{sec:exp1-temporal}).
 
-\subsection{Bộ dữ liệu}
-
-Nhóm dùng \textbf{ratings\_small.csv} ($\approx$100\,000 dòng) và các file metadata: \texttt{movies\_metadata.csv}, \texttt{credits.csv}, \texttt{keywords.csv}, \texttt{links\_small.csv} (nối movieId MovieLens với TMDB). File \texttt{ratings.csv} đầy đủ ($\approx$26 triệu dòng) không dùng trong thực nghiệm chính.
-
-\subsection{Tiền xử lý}
-
-\begin{itemize}[noitemsep]
-  \item Ghép rating với \texttt{links\_small}; loại ID TMDB lỗi.
-  \item Lọc lặp: bỏ user/phim có \textbf{ít hơn 5} lượt đánh giá.
-  \item Parse các cột JSON: thể loại, diễn viên, đạo diễn, từ khóa.
-  \item Gộp văn bản metadata cho Content-Based.
+\paragraph{Main findings.}
+\begin{itemize}[nosep]
+  \item Rating prediction: biased MF (“SVD”) is best, RMSE 0.8044 versus 0.8874 for user/item bias and 1.0550 for the global mean.
+  \item Top-K (strong generalization): \textbf{EASE is best} (NDCG@10 0.2930), ahead of iALS (0.2378) and item-kNN (0.2114); Popular reaches 0.1105 and content-based TF-IDF only 0.0394.
+  \item Training-set size: RMSE improves steadily with more data; ranking quality depends mainly on \emph{how recent} the training history is, not only on its size (Section~\ref{sec:exp2}).
+  \item Our EASE reaches Recall@20 0.3812 versus 0.3910 published on ML-20M; the ordering of methods matches the literature.
 \end{itemize}
 
-Sau lọc: \textbf{90\,015} rating, \textbf{671} người dùng, \textbf{3\,493} phim (theo pipeline trong \texttt{src/data/preprocess.py}).
-
-\subsection{Chia train/test (đã dùng trong kết quả báo cáo)}
-
-Chia \textbf{theo từng user theo thời gian}: 80\% rating đầu $\rightarrow$ train, 20\% sau $\rightarrow$ test. User có ít hơn 10 rating chỉ nằm trong train. Loại các dòng test mà phim chưa xuất hiện trong catalog train (cold item).
-
-Thống kê (\texttt{results/split\_stats.json}):
-\begin{center}
-\begin{tabular}{lr}
-  \toprule
-  Số dòng train & 71\,758 \\
-  Số user train & 671 \\
-  Số phim trong train & 3\,491 \\
-  Số dòng test (warm) & 18\,247 \\
-  Số user có test (warm) & 671 \\
-  Dòng test bỏ (cold item) & 10 \\
-  Số user đánh giá Top-$K$ (chronological) & 671 \\
-  Kích thước GT trung bình ($M\leq 10$) & 8{,}67 phim \\
-  \bottomrule
-\end{tabular}
-\end{center}
-
-%==============================================================================
-\section{Phương pháp}
-%==============================================================================
-
-\subsection{Baseline (Thành viên 1)}
-
-\textbf{Ý tưởng:} Làm mốc so sánh --- trung bình toàn cục; bias theo user và phim:
-\begin{equation}
-  \hat{r}_{ui} = \mu + b_u + b_i .
-\end{equation}
-Top-$K$: gợi ý phim được nhiều người xem nhất trong train mà user chưa thấy.
-
-\textbf{Cài đặt:} \texttt{src/models/baselines.py}. Shrinkage $reg=5$ cho bias.
-
-\subsection{Collaborative Filtering láng giềng (Thành viên 2)}
-
-\textbf{User-based kNN:} tìm user tương tự (cosine trên vector rating), dự đoán trung bình có trọng số.
-
-\textbf{Item-based kNN:} tương tự trên phim. Gợi ý: $ \mathbf{s} = \mathbf{r}_u \mathbf{S} $ với $\mathbf{S}$ ma trận tương đồng item--item.
-
-\textbf{Cài đặt:} \texttt{src/models/knn.py}. Số láng giềng $K{=}50$ (chọn trên validation, \texttt{tuned\_params.json}).
-
-\subsection{Matrix Factorization (Thành viên 3)}
-
-\textbf{SVD / biased MF (SGD):} học vector latent $\mathbf{p}_u$, $\mathbf{q}_i$:
-\begin{equation}
-  \hat{r}_{ui} = \mu + b_u + b_i + \mathbf{p}_u^\top \mathbf{q}_i .
-\end{equation}
-Số chiều ẩn $d{=}64$, 30 epoch, learning rate 0{,}01, regularization 0{,}02.
-
-\textbf{ALS implicit:} confidence $c_{ui} = 1 + \alpha \, r_{ui}$ trên các ô đã đánh giá; thư viện \texttt{implicit}. Tham số sau tinh chỉnh: $d{=}64$, $\alpha{=}12$, 20 vòng lặp, regularization 0{,}08.
-
-\textbf{Cài đặt:} \texttt{src/models/svd.py}, \texttt{src/models/als.py}.
-
-\subsection{Content-Based TF-IDF (Thành viên 4)}
-
-Ghép thể loại, overview, keywords, cast, đạo diễn $\rightarrow$ TF-IDF. Hồ sơ user = trung bình có trọng số (theo điểm) các vector phim user chấm $\geq 4$ sao. Gợi ý phim unseen có cosine similarity cao nhất.
-
-\textbf{Cài đặt:} \texttt{src/models/content.py}, tối đa 20\,000 đặc trưng.
-
-%==============================================================================
-\section{Thiết kế thực nghiệm}
-%==============================================================================
-
-\subsection{Chia dữ liệu và điều chỉnh so với đề xuất ban đầu}
-
-Đề xuất ban đầu: sắp xếp \textbf{toàn bộ} rating theo thời gian, 80\% đầu train / 20\% sau test. Trên \texttt{ratings\_small}, người dùng thường chấm theo \textbf{cụm thời gian}; cắt global khiến gần như chỉ còn khoảng \textbf{20 user} có test ``warm'' trong ma trận train --- Top-$K$ không có ý nghĩa.
-
-Nhóm chuyển sang chia \textbf{theo từng user} (vẫn là dùng quá khứ dự đoán tương lai), và báo cáo số dòng/user bị loại do cold item.
-
-\subsection{Validation và tinh chỉnh tham số}
-
-Trong train, mỗi user chia tiếp 80/20 theo thời gian để tinh chỉnh nhẹ $K$ của kNN, chiều SVD, hệ số ALS trên NDCG@10 validation (\texttt{src/experiment/tune.py}).
-
-\subsection{Ground truth Top-$K$}
-
-\textbf{Chronological:} tối đa $M{=}10$ phim test đầu tiên theo thời gian của mỗi user.
-
-\textbf{Biến thể \texttt{\_rel4}:} chỉ phim test có rating $\geq 4$ (658 user có ít nhất một phim relevant).
-
-Chỉ gợi ý phim chưa nằm trong train của user đó.
-
-\subsection{Exp1 và Exp2}
-
-\textbf{Exp1:} so sánh tất cả phương pháp trên cùng một split.
-
-\textbf{Exp2:} lấy 10\%, 25\%, 50\%, 100\% \textbf{lịch sử train của mỗi user} (theo thời gian); giữ nguyên test. Ghi RMSE/MAE và Top-$K$; đo thời gian train.
-
-%==============================================================================
-\section{Độ đo đánh giá}
-%==============================================================================
-
-\textbf{Dự đoán điểm:} RMSE, MAE (trên các cặp user--phim test warm).
-
-\textbf{Top-$K$} ($K \in \{5,10,20\}$): Precision@$K$, Recall@$K$, NDCG@$K$, trung bình trên 671 user (Exp1).
-
-%==============================================================================
-\section{Kết quả}
-%==============================================================================
-
-\subsection{Exp1 --- So sánh phương pháp}
-
-Bảng~\ref{tab:exp1-rating} và Bảng~\ref{tab:exp1-topk} lấy từ \texttt{results/exp1\_results.csv}.
-
-\begin{table}[H]
-  \centering
-  \caption{Dự đoán điểm (Exp1)}
-  \label{tab:exp1-rating}
-  \begin{tabular}{lrr}
-    \toprule
-    Phương pháp & RMSE & MAE \\
-    \midrule
-    GlobalMean     & 1.052 & 0.835 \\
-    UserItemBias   & \textbf{0.905} & \textbf{0.690} \\
-    UserKNN        & 0.986 & 0.766 \\
-    ItemKNN        & 0.914 & 0.703 \\
-    SVD            & 0.917 & 0.703 \\
-    \bottomrule
-  \end{tabular}
-\end{table}
-
-\begin{table}[H]
-  \centering
-  \caption{Gợi ý Top-$K$ (Exp1, ground truth chronological, 671 user)}
-  \label{tab:exp1-topk}
-  \begin{tabular}{lrrr}
-    \toprule
-    Phương pháp & NDCG@10 & P@10 & R@10 \\
-    \midrule
-    Popular        & 0.045 & 0.037 & 0.046 \\
-    ALS            & 0.062 & 0.053 & 0.069 \\
-    ContentTFIDF   & 0.023 & 0.019 & 0.021 \\
-    UserKNN\_topk  & \textbf{0.072} & \textbf{0.060} & \textbf{0.076} \\
-    ItemKNN\_topk  & 0.031 & 0.029 & 0.036 \\
-    SVD\_topk      & 0.015 & 0.012 & 0.015 \\
-    \bottomrule
-  \end{tabular}
-\end{table}
-
-\textbf{Thảo luận:}
-\begin{itemize}[noitemsep]
-  \item \textbf{User--item bias} cho RMSE/MAE tốt nhất; SVD gần bằng.
-  \item \textbf{UserKNN\_topk} đạt NDCG@10 cao nhất (0{,}072) vì tận dụng trực tiếp hành vi user tương tự cho từng người.
-  \item \textbf{ALS} (0{,}062) vượt \textbf{Popular} (0{,}045): latent factor cá nhân hóa tốt hơn chỉ xếp hạng phổ biến sau khi sửa triển khai ALS (thư viện \texttt{implicit}).
-  \item \textbf{SVD\_topk} thấp: mô hình tối ưu RMSE, không tối ưu thứ hạng gợi ý.
-  \item \textbf{Content-Based} thấp hơn CF nhưng vẫn có điểm; có thể gợi ý khi có metadata (phim mới).
+%%%%%%%%%%%%%%%%%%%% 2 DATA %%%%%%%%%%%%%%%%%%%%
+\section{Data and preprocessing}
+\subsection{Dataset}
+We use \emph{The Movies Dataset} on Kaggle~\cite{banik}, which combines MovieLens ratings~\cite{harper2015} with TMDB movie metadata for movies released up to 2017. We use these files:
+\begin{itemize}[nosep]
+  \item \texttt{ratings.csv}: 26\,024\,289 ratings by 270\,896 users on 45\,115 movies (\texttt{userId, movieId, rating, timestamp}); \texttt{ratings\_small.csv} (100\,004 ratings) for quick tests and the Kaggle comparison.
+  \item \texttt{movies\_metadata.csv}: genres, overview, release date and other fields.
+  \item \texttt{credits.csv} (cast, director) and \texttt{keywords.csv}; \texttt{links.csv} joins MovieLens ids to TMDB ids.
 \end{itemize}
+The data covers both usage data (for collaborative filtering) and content data (for content-based filtering), and the timestamp allows a temporal split.
 
-\subsection{Exp2 --- Quy mô dữ liệu train}
-
-\begin{table}[H]
-  \centering
-  \caption{Exp2: RMSE và NDCG@10 theo \% train (per-user)}
-  \label{tab:exp2}
-  \small
-  \begin{tabular}{r rrr rr}
-    \toprule
-    \% train & Dòng train & RMSE bias & RMSE SVD & NDCG@10 Popular & NDCG@10 ALS \\
-    \midrule
-    10\%  &  6\,881 & 1.033 & 1.034 & 0.025 & 0.009 \\
-    25\%  & 17\,736 & 1.002 & 1.008 & 0.030 & 0.015 \\
-    50\%  & 35\,743 & 0.956 & 0.970 & 0.032 & 0.027 \\
-    100\% & 71\,758 & 0.905 & 0.917 & 0.045 & 0.062 \\
-    \multicolumn{6}{l}{UserKNN\_topk NDCG@10: 0.016 $\rightarrow$ 0.028 $\rightarrow$ 0.035 $\rightarrow$ 0.072} \\
-    \bottomrule
-  \end{tabular}
-\end{table}
-
-(Nguồn: \texttt{results/exp2\_results.csv}.)
-
-\begin{figure}[H]
-  \centering
-  \includegraphics[width=\linewidth]{exp2_plots.png}
-  \caption{Exp2: RMSE/MAE (SVD, bias) và NDCG@10 (ALS, UserKNN so với Popular)}
-  \label{fig:exp2plots}
-\end{figure}
-
-\begin{figure}[H]
-  \centering
-  \includegraphics[width=0.85\linewidth]{exp2_training_time.png}
-  \caption{Thời gian huấn luyện theo \% train}
-  \label{fig:exp2time}
-\end{figure}
-
-Khi tăng dữ liệu train, RMSE giảm và Top-$K$ cải thiện rõ ở 100\% train; ở 10\% train các mô hình CF còn ít thông tin nên NDCG thấp nhưng vẫn đo được trên đủ 671 user.
-
-%==============================================================================
-\section{Kết luận và hướng phát triển}
-%==============================================================================
-
-Nhóm đã xây dựng pipeline gợi ý phim trên \texttt{ratings\_small} với tiền xử lý, chia tập theo user, baseline, kNN, SVD, ALS và Content-Based. Kết quả Exp1 cho thấy bias/SVD mạnh về dự đoán điểm; User-kNN và ALS mạnh về Top-$K$ hơn Popular trên split đã sửa.
-
-\textbf{Hướng phát triển:} Neural Collaborative Filtering (NCF); kết hợp CF + content; chạy full \texttt{ratings.csv}; tìm hiểu Reinforcement Learning cho recommender (chưa cài đặt).
-
-%==============================================================================
-\section*{Tài liệu tham khảo}
-%==============================================================================
-\begin{enumerate}[noitemsep]
-  \item Vũ Hữu Tiệp. Bài 24: Neighborhood-Based Collaborative Filtering. \emph{Machine Learning cơ bản}, 2017.
-  \item Viblo. Content-based Filtering (Phần 1).
-  \item M. M. Afsar et al. Reinforcement Learning based Recommender Systems: A Survey. arXiv:2101.06286, 2021.
-  \item A. Zhang et al. Dive into Deep Learning --- Recommender Systems. \url{https://www.d2l.ai/chapter_recommender-systems/}
-  \item R. Banik. The Movies Dataset. Kaggle.
-  \item Y. Koren, R. Bell, C. Volinsky. Matrix Factorization Techniques for Recommender Systems. \emph{IEEE Computer}, 2009.
+\subsection{Preprocessing}
+\begin{enumerate}[nosep]
+  \item Ratings are read into compact integer/float32 arrays (no per-rating Python objects), so loading the 26M ratings peaks at about 1.7\,GB of RAM.
+  \item Users and movies are filtered iteratively: every remaining user and movie has at least 20 ratings. This leaves 24\,709\,996 ratings, 166\,317 users and 16\,705 movies (Table~\ref{tab:split}).
+  \item For content features, the JSON-like string columns (genres, cast, crew, keywords) are parsed; movie ids are joined through \texttt{links.csv}. Each movie becomes one text document made of genres, overview, keywords, cast and director; 16\,612 of the 16\,705 movies have text.
 \end{enumerate}
 
+\begin{table}[H]
+\centering\tabsize
+\input{tables/split.tex}
+\caption{Data after each stage of preprocessing and the per-user temporal split (from \texttt{results/full/split\_stats.json}).}
+\label{tab:split}
+\end{table}
+
+\subsection{Per-user temporal split}
+Each user's ratings are sorted by timestamp; the first 80\% form the training set and the last 20\% the test set (train 19\,702\,542 rows, test 5\,007\,454 rows; no test movie is unseen in training, so no test row had to be dropped). Splitting per user, rather than with one global time cut, makes sure every user has test data: ratings are bursty, and with a global cut on the small data only about 20 users had test rows. This split is used for rating prediction, for the temporal Top-K table and for Exp2.
+
+%%%%%%%%%%%%%%%%%%%% 3 METHODS %%%%%%%%%%%%%%%%%%%%
+\section{Methods}
+\subsection{Baselines}
+\textbf{GlobalMean} predicts the mean training rating $\mu$. \textbf{UserItemBias} predicts $\hat r_{ui}=\mu+b_u+b_i$ with shrunken biases $b_u,b_i$ (regularization 5). \textbf{Popular} recommends, for Top-K, the most-rated movies the user has not seen.
+
+\subsection{Neighbourhood collaborative filtering}
+Item-based kNN~\cite{tiep2017} scores a candidate movie by its cosine similarity to the movies the user already rated: the score vector is $\text{rated}\cdot S$ with $S$ the item–item cosine matrix. On the full data we run it in two variants: restricted to the 5\,000 most popular movies (“top-5000”) and over all movies (“all items”; the number of neighbours is chosen on validation data and “all neighbours” won). \textbf{User-based kNN} was run on the small data only; on the full data a dense $166\,317\times166\,317$ user–user similarity matrix would need about 110\,GB of RAM, so it is skipped, as announced in the proposal.
+
+\subsection{Matrix factorization}
+\textbf{SVD (biased MF)}~\cite{koren2009}: $\hat r_{ui}=\mu+b_u+b_i+p_u^\top q_i$ trained by stochastic gradient descent (numba, deterministic), 64 factors, 20 epochs, learning rate 0.007 decayed by 0.93 per epoch, regularization 0.02; predictions are clipped to $[0.5,5]$. This model is used for rating prediction. For Top-K, \textbf{SVD (raw)} ranks all unseen movies by $\hat r_{ui}$.
+
+\textbf{SVD (filtered)} is our addition to repair this ranking: it restricts candidates to movies with at least $N$ training ratings and blends the predicted rating with a popularity prior $\beta\log(1+\text{count}_i)$; $N$ and $\beta$ are tuned on validation data.
+
+\textbf{ALS (implicit).} Implicit-feedback ALS~\cite{hu2008} from the \texttt{implicit} library with confidence $c_{ui}=1+\alpha\, r_{ui}$ and float32 factors. In the temporal setting we report two variants: “ALS (ratings\_small params)” uses parameters tuned on the small data, “ALS (tuned)” uses parameters tuned on validation data of the full dataset (64 factors, $\alpha=0.3$, regularization 0.1, 15 iterations, rating-based confidence). In the strong-generalization protocol the best setting was 128 factors, $\alpha=20$, regularization 1.0, 15 iterations; the user factor of an unseen user is computed from his/her fold-in items only (“fold-in”).
+
+\subsection{EASE}
+EASE~\cite{steck2019} is a linear item–item model with a closed-form solution. With the binarized user–item matrix $X$, $P=(X^\top X+\lambda I)^{-1}$ and $B=I-P/\operatorname{diag}(P)$ (zero diagonal), the score of user $u$ is $x_u B$. The Gram matrix $X^\top X$ is built sparsely and inverted in float32; $\lambda=1000$ was chosen on validation data from $\{100,\dots,10\,000\}$.
+
+\subsection{Content-based TF-IDF}
+Genres, overview, keywords, cast and director are concatenated into one text per movie and converted to TF-IDF vectors (20\,000 features, English stop words)~\cite{viblo}. A user profile is the rating-weighted average of the TF-IDF vectors of the movies the user liked (rating $\geq 4$, weight $=r-3$); in the strong-generalization setting, where only binary data exist, it is the mean vector of the fold-in movies. Movies are ranked by cosine similarity to the profile. 99.74\% of the evaluated users received recommendations in the temporal setting.
+
+\subsection{Not implemented}
+Neural collaborative filtering (D2L~\cite{d2l}) and a hybrid CF/content model were optional in the proposal and were not done. Reinforcement-learning recommenders (survey by Afsar et al.~\cite{afsar2021}) are only discussed.
+
+%%%%%%%%%%%%%%%%%%%% 4 DESIGN %%%%%%%%%%%%%%%%%%%%
+\section{Experimental design}
+\subsection{Protocols}
+\paragraph{Temporal protocol (rating prediction, temporal Top-K, Exp2).} Per-user 80/20 temporal split as above. RMSE and MAE use all 5\,007\,454 test ratings. For Top-K, 10\,000 users are sampled at random (seed 42); the ground truth of a user is his/her first (up to) $M=10$ test movies in time order (on average 8.77 movies); movies the user has seen in training are never recommended. Metrics are averaged over these 10\,000 users.
+
+\paragraph{Strong-generalization protocol (Exp1 Top-K, main).} Ratings $\geq 4$ are positives; users with at least 5 positives are eligible (224\,147 users). 10\,000 validation users and 10\,000 test users are \emph{held out}: they are never used for training. For each held-out user a random 80\% of the positives is the fold-in history (the only thing a model sees) and the remaining 20\% is the target; fold-in movies are never recommended. The item vocabulary has 11\,210 movies (at least 20 positives among the training users). 9\,986 of the 10\,000 test users are evaluated. Hyper-parameters are tuned on the validation users.
+
+\subsection{Metrics}
+For a user with recommended list $(i_1,\dots,i_K)$ and relevant set $R_u$ (hits $=|\{i_1,\dots,i_K\}\cap R_u|$):
+\[
+\text{P@K}=\frac{\text{hits}}{K},\qquad \text{R@K}=\frac{\text{hits}}{|R_u|},\qquad
+\text{NDCG@K}=\frac{\sum_{k\le K}\mathbf{1}[i_k\in R_u]/\log_2(k+1)}{\sum_{k\le \min(K,|R_u|)}1/\log_2(k+1)} .
+\]
+These are the proposal's definitions. For comparison with published tables, the strong-generalization results also report Recall@20 and Recall@50 normalized by $\min(k,|R_u|)$ and NDCG@100, exactly as in the Mult-VAE and EASE papers. In the tables, N@K abbreviates NDCG@K.
+
+\subsection{Tuning and reproducibility}
+Hyper-parameters are tuned only on validation data. For the temporal setting, the validation world takes the last 20\% of each training user's items as target (30\,000 users, 5\,000 evaluated); validation NDCG@10 was 0.0912 for EASE, 0.0872 for ALS, 0.0829 for item-kNN, 0.0516 for filtered SVD, 0.0505 for Popular and 0.0135 for raw SVD. The random seed is 42 everywhere. Everything is reproduced with \texttt{bash scripts/run\_full.sh}; the tuned parameters are stored in \texttt{results/tuned\_params\_full.json} and \texttt{results/tuned\_params\_bench.json}.
+
+\subsection{Computing resources}
+The complete run was done on one MacBook (Apple ARM chip, 10 cores, 16\,GB RAM, macOS) with 4 threads at low priority (\texttt{nice 10}), one model at a time. Exp1 and Exp2 together took 1\,861\,s wall-clock (about 31 minutes) with a peak resident memory of 2\,377\,MB; the comparison benchmarks (Section~\ref{sec:published}) took 1\,323\,s (about 22 minutes) with a peak of 2\,573\,MB. No cluster or cloud machine was needed.
+
+%%%%%%%%%%%%%%%%%%%% 5 EXP1 %%%%%%%%%%%%%%%%%%%%
+\section{Experiment 1: comparing methods}
+\subsection{Rating prediction}
+\begin{table}[H]
+\centering\tabsize
+\input{tables/exp1_rating.tex}
+\caption{Exp1, rating prediction on the 5\,007\,454 test ratings of the per-user temporal split (best in bold).}
+\label{tab:rating}
+\end{table}
+Table~\ref{tab:rating} shows that user and item biases already remove most of the error of the global mean (1.0550 $\to$ 0.8874), and biased MF improves it further to 0.8044 (MAE 0.6071), a gain of 0.083 RMSE over the bias model. The user-kNN rating predictor was not run on the full data (memory).
+
+\subsection{Top-K, strong generalization (main protocol)}
+\begin{table}[H]
+\centering\tabwide
+\input{tables/exp1_topk_strong.tex}
+\caption{Exp1, Top-K with the strong-generalization protocol: 10\,000 held-out users (9\,986 evaluated), 11\,210 movies, best in bold. Content TF-IDF is far behind the collaborative methods.}
+\label{tab:strong}
+\end{table}
+\begin{table}[H]
+\centering\tabsize
+\input{tables/exp1_strong_liang.tex}
+\caption{Same experiment, metrics as defined in the Mult-VAE/EASE papers (Recall normalized by $\min(k,|R_u|)$), with training time of each model on the Mac.}
+\label{tab:liang}
+\end{table}
+The ranking of the methods is clear (Tables~\ref{tab:strong} and~\ref{tab:liang}): \textbf{EASE} (NDCG@10 0.2930, Recall@20 0.3812) $>$ \textbf{iALS} (0.2378, 0.3515) $>$ \textbf{item-kNN} (0.2114, 0.2791) $\gg$ \textbf{Popular} (0.1105, 0.1572) $\gg$ \textbf{Content TF-IDF} (0.0394, 0.0501). Every personalized collaborative method clearly beats Popularity, and EASE beats the strongest ALS configuration at every cut-off, while training in 39\,s versus 230\,s. SVD is not in this table: the biased MF is a rating model without a fold-in step for unseen users; its ranking quality is measured in the temporal setting below.
+
+\subsection{Top-K, temporal split (secondary, harder setting)}
+\label{sec:exp1-temporal}
+\begin{table}[H]
+\centering\tabwide
+\input{tables/exp1_topk_temporal.tex}
+\caption{Exp1, Top-K on the per-user temporal split (10\,000 sampled users, ground truth = next $\le 10$ movies, 16\,705 candidates), best in bold. “ALS (small-data)” uses the parameters tuned on ratings\_small, “ALS (tuned)” those tuned on the full data; Item-kNN (5000) is restricted to the 5\,000 most popular movies.}
+\label{tab:temporal}
+\end{table}
+\textbf{Absolute values are low (read this first).} A user has about 10 relevant movies among 16\,705 candidates; random guessing gives $P@10\approx0.0006$, and even the best model has $P@10=0.0717$. The task is to predict exactly which movies a user will watch next, and many other good movies are not counted as hits. Hence this table should be read only relatively: EASE (NDCG@10 0.0835) is best, followed by tuned ALS (0.0793) and item-kNN (0.0753/0.0751, almost identical for “all items” and “top-5000”), then ALS with the ratings\_small parameters (0.0620), the filtered SVD (0.0490) and Popular (0.0459); raw SVD (0.0140) and Content TF-IDF (0.0140) are weakest. The same ordering of EASE, ALS and item-kNN over Popular appears as in the strong-generalization table, which supports the choice of that protocol as a more informative main benchmark for Top-K.
+
+\subsection{Discussion of Exp1}
+\begin{itemize}[nosep]
+  \item \textbf{Tuning matters.} With the same ALS algorithm, tuning on the full-data validation world raised temporal NDCG@10 from 0.0620 to 0.0793. For Top-K, low $\alpha$ with rating-based confidence worked best in the temporal setting, whereas the strong-generalization setting preferred $\alpha=20$ on binary positives.
+  \item \textbf{EASE wins Top-K} in both protocols. It models item–item relations directly with a closed form, needs no iterations, and trained in 39\,s (strong protocol) and 108\,s (temporal) on the Mac.
+  \item \textbf{SVD is a good rating predictor but a poor ranker.} It minimizes squared rating error on observed ratings, so its highest predicted ratings are for obscure movies with few ratings that are rated highly by a few users; these are rarely the movies users watch next (NDCG@10 0.0140, below Popular's 0.0459). The tuned filter/blend chose $N=0$ and $\beta=1$, i.e. it simply mixes in a strong popularity prior; the resulting 0.0490 is only slightly above Popular, so filtered SVD is mostly a re-ordered popularity ranking.
+  \item \textbf{Content TF-IDF is weak.} Movie text (genres, overview, cast, \dots) ignores what the crowd watches; it recommends movies that \emph{look} similar, not movies people actually choose (NDCG@10 0.0394 versus 0.1105 for Popular in the strong protocol, 0.0140 versus 0.0459 in the temporal one). Its advantage, recommending movies nobody has rated yet, is not rewarded by these benchmarks, which only use movies with ratings.
+  \item The proposal expected matrix factorization to win. This holds for rating prediction (SVD) but, for Top-K, the best method is the linear item-based model EASE, with tuned ALS second in the temporal setting and in the strong protocol ALS second and item-kNN third.
+\end{itemize}
+
+\begin{table}[H]
+\centering\tabsize
+\input{tables/exp1_times.tex}
+\caption{Training time of the temporal Exp1 run on the Mac (4 threads). Times of the same configuration vary between runs (e.g. SVD took 67.4\,s here and 98.3\,s in the Exp2 run at 100\%), so they are indicative only.}
+\label{tab:times}
+\end{table}
+
+%%%%%%%%%%%%%%%%%%%% 6 EXP2 %%%%%%%%%%%%%%%%%%%%
+\section{Experiment 2: effect of the training-set size}
+\label{sec:exp2}
+We train on 10\%, 25\%, 50\% and 100\% of each user's training history and always evaluate on the same test set of the temporal split. Because the split is temporal, \emph{which} x\% of the history is kept matters, so we ran two variants: \textbf{first} (the original: the oldest x\% of each user's training ratings) and \textbf{last} (the most recent x\%). The tables list RMSE (UserItemBias, SVD), and NDCG@10 and Recall@20 of Popular, ALS (ratings\_small parameters) and ALS-t (tuned ALS).
+
+\begin{table}[H]
+\centering\tabsize
+\input{tables/exp2_first.tex}
+\caption{Exp2, “first” mode (oldest x\% of each user's training history).}
+\label{tab:exp2first}
+\end{table}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{exp2_first_plots.png}
+\caption{Exp2, “first” mode: RMSE (left), Top-K NDCG@10 (middle) and training time on a log scale (right) against the fraction of the training history.}
+\label{fig:first}
+\end{figure}
+
+\begin{table}[H]
+\centering\tabsize
+\input{tables/exp2_last.tex}
+\caption{Exp2, “last” mode (most recent x\% of each user's training history). At 100\% both modes coincide.}
+\label{tab:exp2last}
+\end{table}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{exp2_last_plots.png}
+\caption{Exp2, “last” mode: RMSE (left), Top-K NDCG@10 (middle) and training time (right).}
+\label{fig:last}
+\end{figure}
+
+\begin{table}[H]
+\centering\tabsize
+\begin{minipage}{0.48\textwidth}\centering
+\input{tables/exp2_first_time.tex}\\[2pt]“first” mode
+\end{minipage}
+\begin{minipage}{0.48\textwidth}\centering
+\input{tables/exp2_last_time.tex}\\[2pt]“last” mode
+\end{minipage}
+\caption{Exp2 training time in seconds (Mac, 4 threads).}
+\label{tab:exp2time}
+\end{table}
+
+\paragraph{Rating prediction.} More data helps steadily in both modes: SVD RMSE falls from 0.9508 (10\%) to 0.8044 (100\%) in “first” mode, and the bias model from 0.9737 to 0.8874. SVD is better than the bias model from 10\% on, and its advantage grows with data (0.0229 at 10\% versus 0.0830 at 100\%). With the most recent history the small fractions are better (SVD 0.8846 at 10\%), because recent ratings are closer in time to the test period.
+
+\paragraph{Top-K, “first” mode.} With small fractions Popular is \emph{better} than ALS (NDCG@10 0.0261 versus 0.0133 at 10\%), and ALS only overtakes it at 100\% (0.0620; ALS-t 0.0793 versus Popular 0.0459). \textbf{This is not a bug but a time gap}: with the oldest 10\% of a user's history, the test movies come far later in time, and a personalized model built on old tastes ranks old favourites, whereas popularity is driven by the global counts of the same period. Using all of the data removes the gap.
+
+\paragraph{Top-K, “last” mode confirms this.} With the most recent history ALS beats Popular at every size (NDCG@10 0.0800 versus 0.0306 at 10\%), and 10\% of the latest ratings is already as good as the whole history (ALS 0.0800 at 10\% versus 0.0620 at 100\%). Hence, for ranking, the \emph{recency} of the training data matters at least as much as its amount, while for rating prediction more data keeps helping.
+
+\paragraph{Training time.} Training time grows roughly linearly with the number of ratings: for “first” mode, SVD takes 6.1\,s at 10\% and 98.3\,s at 100\%, ALS 29.9\,s and 176.9\,s. Popular and the bias model take well under a second.
+
+\paragraph{A remark on tuned ALS.} At 100\% ALS-t is clearly better than ALS (0.0793 versus 0.0620), but at 10\% in “last” mode it is lower (0.0702 versus 0.0800). Its parameters were tuned for the full training set, so they are probably not optimal for very small training sets; we did not test this further.
+
+%%%%%%%%%%%%%%%%%%%% 7 PUBLISHED %%%%%%%%%%%%%%%%%%%%
+\section{Comparison with published results}
+\label{sec:published}
+To check that our implementations are sound, we compare with published results on MovieLens. \textbf{The datasets are not identical} (our file is a $\sim$26M-rating MovieLens-derived dump with more and sparser users and movies than ML-10M/ML-20M), so only the ordering of the methods and rough magnitudes are comparable, not exact values. All published numbers are copied from the cited sources.
+
+\subsection{Rating prediction on \texttt{ratings\_small} (Kaggle notebook)}
+\begin{table}[H]
+\centering\tabsize
+\input{tables/bench_a.tex}
+\caption{\texttt{ratings\_small} (100\,004 ratings), random 5-fold cross-validation. The published rows are the values printed in the Kaggle notebooks; they use the Surprise library's own folds, ours uses seeded random folds, so equal values to the last digit are not expected. The Surprise library itself was not installed on the Mac, so only the published Surprise numbers are listed.}
+\label{tab:benchA}
+\end{table}
+Our SVD with Surprise-default settings reaches RMSE 0.8976, practically equal to the Surprise SVD of the Banik notebook~\cite{banik} (0.8963) and the second notebook (0.8976). This validates the MF code used for all other experiments.
+
+\subsection{Rating prediction on the full data, random 90:10 split}
+\begin{table}[H]
+\centering\tabsize
+\input{tables/bench_b.tex}
+\caption{Random 90:10 split of all 26\,024\,289 ratings (no filtering). Published rows: Rendle et al.~\cite{rendle2019} on ML-10M with the same split type.}
+\label{tab:benchB}
+\end{table}
+Our SGD biased MF reaches RMSE 0.7877 with 64 factors, within 0.016 of the well-tuned SGD-MF baseline reported by Rendle et al.\ (0.7720, ML-10M) after only a short regularization grid, and below the temporal-split RMSE of 0.8044 in Table~\ref{tab:rating} (a different split and no filtering, so the two numbers are not directly comparable). Their best published result (0.7485) uses much more elaborate models and tuning. Table~\ref{tab:benchB2} shows the data-size effect with a random subsample of the training ratings: SVD is worse than the bias model with 10\% of the data (0.9101 versus 0.9033) but clearly better from 25\% on.
+\begin{table}[H]
+\centering\tabsize
+\input{tables/bench_b2.tex}
+\caption{Effect of the training-set size on the random 90:10 split (the same 10\% test set).}
+\label{tab:benchB2}
+\end{table}
+
+\subsection{Top-K with the strong-generalization protocol vs.\ ML-20M results}
+\begin{table}[H]
+\centering\tabsize
+\input{tables/bench_c.tex}
+\caption{Our strong-generalization results (top) and the numbers published on ML-20M (bottom, italic).}
+\label{tab:benchC}
+\end{table}
+Table~\ref{tab:benchC} shows that our results reproduce the literature's ordering: tuned iALS and EASE are close to each other and far above item-kNN and Popularity, and our EASE reaches Recall@20 0.3812 versus 0.3910 published for EASE~\cite{steck2019} (Recall@50 0.5027 versus 0.5210). Popularity matches closely (0.1572 versus 0.1620). Our NDCG@100 is lower (0.3759 versus 0.4200), plausibly because our catalogue is larger and sparser with more light users. The remaining published methods (Mult-VAE$^{PR}$~\cite{liang2018} 0.3950, tuned iALS~\cite{rendle2021} 0.3950, RecVAE~\cite{shenbin2020} 0.4140 Recall@20) are above EASE, and our iALS (0.3515) is below the published tuned iALS (0.3950); Mult-VAE and RecVAE were not trained by us. The gap of iALS shows that its performance depends strongly on careful tuning~\cite{rendle2021}. Our tuning grid was small. Such tuning effects and weak baselines are a known problem of the field~\cite{rendle2019,dacrema2019}; and we computed our metrics on the full item ranking, not on sampled candidates, which is the recommended practice~\cite{krichene2020}.
+
+Table~\ref{tab:benchC2} shows the effect of the training-set size in this protocol (fraction of training users): EASE and iALS are already far above Popular with 10\% of the users and gain little beyond 25\% (EASE NDCG@100 0.3551 $\to$ 0.3759; iALS 0.3333 $\to$ 0.3409); Popularity does not change.
+\begin{table}[H]
+\centering\tabsize
+\input{tables/bench_c2.tex}
+\caption{Strong generalization: NDCG@100 versus the fraction of training users (same 10\,000 test users and the same hyper-parameters; EASE time includes the Gram matrix).}
+\label{tab:benchC2}
+\end{table}
+
+%%%%%%%%%%%%%%%%%%%% 8 DISCUSSION %%%%%%%%%%%%%%%%%%%%
+\section{Discussion and conclusion}
+\paragraph{Answers to the proposal's questions.} (i) \emph{Which method is best?} For predicting ratings, biased MF (RMSE 0.8044 on the temporal split). For Top-K, EASE in both protocols, then ALS and item-kNN; matrix factorization is the best \emph{rating} model but not automatically the best \emph{ranking} model. (ii) \emph{Behaviour versus content data:} in our experiments behaviour data (who watched what) is much more useful than movie text: Content TF-IDF is well below Popular on both protocols. (iii) \emph{More or less data (Exp2):} rating accuracy improves steadily with data; ranking quality is highly sensitive to the recency of the data; training time grows about linearly.
+
+\paragraph{Limitations.}
+\begin{itemize}[nosep]
+  \item Single run with a fixed seed; no confidence intervals. Top-K metrics use 10\,000 sampled users (9\,986 in the strong protocol), so differences in the third decimal between close methods (e.g.\ the two item-kNN variants) should not be over-interpreted.
+  \item Absolute temporal Top-K numbers are very low by construction (Section~\ref{sec:exp1-temporal}); strong-generalization numbers use a smaller vocabulary (11\,210 movies instead of 16\,705) and a random split of each user's items, so numbers from the two protocols must not be compared with each other.
+  \item Comparisons with published results are indicative only because of different datasets and tuning effort.
+  \item NCF, hybrid models and user-kNN on the full data were not done; the content model uses only TF-IDF and is not combined with collaborative signals.
+\end{itemize}
+
+\paragraph{Possible future work.} A hybrid that uses content only for cold-start movies; Mult-VAE/RecVAE-style models; more careful tuning of iALS; and a user study of recommendation quality beyond accuracy.
+
+\paragraph{Conclusion.} On 26 million ratings, all methods of the proposal ran on one laptop in under an hour. A simple closed-form model (EASE) gives the best Top-K quality, within a few points of published ML-20M numbers, biased MF gives the best rating accuracy, popularity is a strong baseline for the temporal Top-K task, and content-only recommendation is not competitive. The experiments also show that the evaluation protocol (temporal versus strong generalization) and the recency of training data change the conclusions as much as the choice of model.
+
+\paragraph{Reproducibility.} Code, results and this report are in the repository linked on the title page: \texttt{results/full/} (Exp1/Exp2 tables, CSVs, plots, logs), \texttt{results/bench/} (comparison with published work) and \texttt{report/} (LaTeX source, table generator \texttt{build\_tables.py}). Build the PDF with \texttt{python3 build\_tables.py \&\& xelatex main.tex}.
+
+%%%%%%%%%%%%%%%%%%%% REFERENCES %%%%%%%%%%%%%%%%%%%%
+\begin{thebibliography}{99}\small
+\setlength{\itemsep}{1pt}
+\bibitem{tiep2017} Vũ Hữu Tiệp. Bài 24: Neighborhood-Based Collaborative Filtering. \emph{Machine Learning cơ bản}, 2017. \url{https://machinelearningcoban.com/2017/05/24/collaborativefiltering/}
+\bibitem{viblo} Viblo. Tìm hiểu về Content-based Filtering – Phương pháp gợi ý dựa theo nội dung (Phần 1). \url{https://viblo.asia/p/tim-hieu-ve-content-based-filtering-phuong-phap-goi-y-dua-theo-noi-dung-phan-1-V3m5WGBg5O7}
+\bibitem{afsar2021} M. M. Afsar, T. Crump, B. Far. Reinforcement Learning based Recommender Systems: A Survey. arXiv:2101.06286, 2021.
+\bibitem{d2l} A. Zhang, Z. C. Lipton, M. Li, A. J. Smola. \emph{Dive into Deep Learning}, chapter “Recommender Systems”. \url{https://www.d2l.ai/chapter_recommender-systems/index.html}
+\bibitem{banik} R. Banik. The Movies Dataset (and the accompanying notebook “Movie Recommender Systems”). Kaggle. \url{https://www.kaggle.com/datasets/rounakbanik/the-movies-dataset}, \url{https://www.kaggle.com/code/rounakbanik/movie-recommender-systems}
+\bibitem{koren2009} Y. Koren, R. Bell, C. Volinsky. Matrix Factorization Techniques for Recommender Systems. \emph{IEEE Computer} 42(8):30–37, 2009.
+\bibitem{harper2015} F. M. Harper, J. A. Konstan. The MovieLens Datasets: History and Context. \emph{ACM TiiS} 5(4), 2015.
+\bibitem{hu2008} Y. Hu, Y. Koren, C. Volinsky. Collaborative Filtering for Implicit Feedback Datasets. \emph{ICDM}, 2008.
+\bibitem{liang2018} D. Liang, R. G. Krishnan, M. D. Hoffman, T. Jebara. Variational Autoencoders for Collaborative Filtering. \emph{WWW}, 2018. \url{https://arxiv.org/abs/1802.05814}
+\bibitem{steck2019} H. Steck. Embarrassingly Shallow Autoencoders for Sparse Data. \emph{WWW}, 2019. \url{https://arxiv.org/abs/1905.03375}
+\bibitem{rendle2019} S. Rendle, L. Zhang, Y. Koren. On the Difficulty of Evaluating Baselines: A Study on Recommender Systems. arXiv:1905.01395, 2019. \url{https://arxiv.org/abs/1905.01395}
+\bibitem{dacrema2019} M. F. Dacrema, P. Cremonesi, D. Jannach. Are We Really Making Much Progress? A Worrying Analysis of Recent Neural Recommendation Approaches. \emph{RecSys}, 2019. \url{https://arxiv.org/abs/1907.06902}
+\bibitem{shenbin2020} I. Shenbin, A. Alekseev, E. Tutubalina, V. Malykh, S. Nikolenko. RecVAE: a New Variational Autoencoder for Top-N Recommendations with Implicit Feedback. \emph{WSDM}, 2020. \url{https://arxiv.org/abs/1912.11160}
+\bibitem{krichene2020} W. Krichene, S. Rendle. On Sampled Metrics for Item Recommendation. \emph{KDD}, 2020.
+\bibitem{rendle2021} S. Rendle, W. Krichene, L. Zhang, Y. Koren. Revisiting the Performance of iALS on Item Recommendation Benchmarks. arXiv:2110.14037, 2021. \url{https://arxiv.org/abs/2110.14037}
+\end{thebibliography}
 \end{document}

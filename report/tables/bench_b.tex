@@ -1,0 +1,13 @@
+\begin{tabular}{lrrr}
+\toprule
+Method & RMSE & MAE & Train (s) \\
+\midrule
+GlobalMean & 1.0651 & 0.8467 &  \\
+UserItemBias & 0.8860 & 0.6773 & 1.0 \\
+SVD / biased MF (numba SGD), 64 factors, reg 0.01 & 0.7877 & 0.5962 & 110.6 \\
+SVD / biased MF (numba SGD), 128 factors, reg 0.02 & 0.7888 & 0.5985 & 181.8 \\
+\textit{Published: SGD MF (Rendle et al.\ 2019, ML-10M)} & 0.7720 &  &  \\
+\textit{Published: Bayesian MF (Rendle et al.\ 2019, ML-10M)} & 0.7633 &  &  \\
+\textit{Published: best result reported there (ML-10M, 90:10)} & 0.7485 &  &  \\
+\bottomrule
+\end{tabular}

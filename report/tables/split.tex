@@ -1,0 +1,10 @@
+\begin{tabular}{lrrr}
+\toprule
+Stage & Ratings & Users & Movies \\
+\midrule
+Raw \texttt{ratings.csv} & 26\,024\,289 & 270\,896 & 45\,115 \\
+After filtering ($\geq$20 per user and per movie) & 24\,709\,996 & 166\,317 & 16\,705 \\
+Train (first 80\% of each user) & 19\,702\,542 & 166\,317 & 16\,705 \\
+Test (last 20\% of each user, warm items) & 5\,007\,454 & 166\,317 & -- \\
+\bottomrule
+\end{tabular}
