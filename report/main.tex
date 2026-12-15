@@ -1,9 +1,16 @@
 % !TEX program = xelatex
 \documentclass[11pt,a4paper]{article}
-\usepackage{fontspec}
-\setmainfont{DejaVu Serif}
-\setsansfont{DejaVu Sans}
-\setmonofont{DejaVu Sans Mono}[Scale=0.88]
+\usepackage{iftex}
+\ifPDFTeX
+% T5 for Vietnamese names under pdflatex
+  \usepackage[utf8]{inputenc}
+  \usepackage[T5]{fontenc}
+\else
+  \usepackage{fontspec}
+  \setmainfont{DejaVu Serif}
+  \setsansfont{DejaVu Sans}
+  \setmonofont{DejaVu Sans Mono}[Scale=0.88]
+\fi
 \usepackage[a4paper,margin=2.2cm]{geometry}
 \usepackage[hyphens]{url}
 \usepackage{graphicx,booktabs,amsmath,amssymb,float,caption,enumitem,hyperref,microtype}
@@ -62,7 +69,7 @@ Trần Đức Vinh & 20225538 & Baselines (GlobalMean, UserItemBias, Popular); \
  & & experiment and report setup (data split, evaluation pipeline, report)\\
 Nguyen Minh Quan & 20225520 & Collaborative filtering (user/item kNN, SVD, ALS, EASE)\\
 Nguyễn Lê Hoàng & 20235499 & Content-based filtering (Content TF-IDF)\\
-Trịnh Nhật Hưng & 202400107 & Deep learning component (NCF, proposed as optional in the proposal)\\
+Trịnh Nhật Hưng & 202400107 & Deep learning component: implementation of NCF / NeuMF (rating prediction and Top-K on \\texttt{ratings\_small})\\
 \bottomrule
 \end{tabular}
 \caption{Division of work in Group 19.}
@@ -146,8 +153,194 @@ EASE~\cite{steck2019} is a linear item–item model with a closed-form solution.
 \subsection{Content-based TF-IDF}
 Genres, overview, keywords, cast and director are concatenated into one text per movie and converted to TF-IDF vectors (20\,000 features, English stop words)~\cite{viblo}. A user profile is the rating-weighted average of the TF-IDF vectors of the movies the user liked (rating $\geq 4$, weight $=r-3$); in the strong-generalization setting, where only binary data exist, it is the mean vector of the fold-in movies. Movies are ranked by cosine similarity to the profile. 99.74\% of the evaluated users received recommendations in the temporal setting.
 
+\subsection{Neural collaborative filtering (NCF / NeuMF)}\label{sec:ncf}
+Neural collaborative filtering was an optional deep learning component of the proposal ("if there is time"), following the recommender-system chapter of Dive into Deep Learning~\cite{d2l}. It was later implemented in PyTorch as NeuMF~\cite{he2017}, which combines two branches: \textbf{GMF}, the element-wise product of a user embedding and an item embedding, and an \textbf{MLP}, which passes the concatenated user and item embeddings through dense ReLU layers with dropout (layers 64, 32, 16; dropout 0.2; embedding size 32 for each branch). The two branches are concatenated and fed to a linear output layer, trained with AdamW (learning rate $10^{-3}$).
+
+Two variants are used. For \textbf{rating prediction} (\texttt{NCF}), the output predicts the rating minus the global mean and is trained with mean squared error (6 epochs, weight decay $10^{-2}$). For \textbf{Top-K recommendation} (\texttt{NCF\_topk}), every observed rating is treated as a positive interaction and, in each epoch, 8 unobserved movies per positive are sampled as negatives; the model is trained with binary cross-entropy on the logits (8 epochs, weight decay $10^{-3}$); the number of negatives and epochs were chosen on validation data. NCF was run only on \texttt{ratings\_small} with the per-user temporal split, not on the full dataset. Its results are reported in Section~\ref{sec:ncf-results}.
+
 \subsection{Not implemented}
-Neural collaborative filtering (D2L~\cite{d2l}) was an optional deep learning component of the proposal, and a hybrid CF/content model was optional too; neither was implemented, so no results are reported for them. Reinforcement-learning recommenders (survey by Afsar et al.~\cite{afsar2021}) are only discussed.
+A hybrid CF/content model was optional in the proposal and was not implemented, so no results are reported for it. Reinforcement-learning recommenders (survey by Afsar et al.~\cite{afsar2021}) are only discussed.
+
+%%%%%%%%%%%%%%%%%%%% 4 COLLABORATIVE FILTERING (Nguyen Minh Quan) %%%%%%%%%%%%%%%%%%%%
+\section{Collaborative filtering}
+\label{sec:cf}
+This chapter describes the collaborative filtering (CF) recommenders built for the project. CF predicts what a user will like purely from the ratings of other users, without looking at movie content. Four recommenders were implemented in \texttt{cf.ipynb}: a popularity baseline and three CF models (user-based, item-based and SVD). Each one is evaluated separately, then compared, tuned and finally shown in a small interactive demo. The movie metadata is not used to compute recommendations; it is only used to display movie titles.
+
+\subsection{Approach}
+\subsubsection{Models}
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}clp{10.5cm}@{}}
+\toprule
+\textbf{\#} & \textbf{Model} & \textbf{Idea}\\
+\midrule
+1 & Popularity (baseline) & Recommend what most people liked. Not personalized.\\
+2 & User-based CF & Find users with similar taste, recommend what they liked.\\
+3 & Item-based CF & Recommend movies similar to the ones the user already liked.\\
+4 & SVD (latent factors) & Compress the rating matrix into hidden taste factors.\\
+\bottomrule
+\end{tabular}
+\caption{Collaborative filtering models in this chapter.}
+\end{table}
+
+All models share one interface (\texttt{fit} and \texttt{score}), so the same evaluation code runs on every model. The implementation uses sparse matrices and batching so that it also scales to the large \texttt{ratings.csv}.
+
+\subsubsection{Evaluation Setup}
+For every user, 20\% of their ratings are hidden. A hidden movie that the user rated 4 or higher counts as relevant. Each model recommends K movies the user has not rated in the training data, and the list is compared with the relevant hidden movies. Results are reported as Precision@K, Recall@K and NDCG@K for K = 5, 10 and 20; the tables in this chapter show K = 10.
+
+One consequence of this setup is that a good recommendation the user simply never rated counts as a miss. Absolute precision values are therefore modest for every model, and the models are best compared relative to each other and to the baseline.
+
+\subsection{Popularity Baseline}
+Every user receives the movies that were liked (rated 4 or higher) by the largest number of people. The baseline is deliberately simple: it shows how much of the score comes from simply recommending popular movies, so any personalized model has to beat it. It reaches Precision@10 = 0.118 and NDCG@10 = 0.154.
+
+\subsection{User-Based Collaborative Filtering}
+\subsubsection{Method}
+Users are compared with cosine similarity on mean-centered ratings, which removes the effect of users who rate everything high or low. Similarities that rest on only a few commonly rated movies are scaled down (shrinkage). For a target user, the \texttt{k} most similar users are kept, and a movie is scored as the similarity-weighted average of the neighbors' ratings, with a damping term so that a movie rated by a single neighbor does not jump to the top. Similarities are computed only for the users being scored, never as a full users-by-users matrix, which keeps the method usable on large data.
+
+\subsubsection{Evaluation}
+User-based CF clearly beats the baseline (Precision@10 0.182 vs 0.118, NDCG@10 0.251 vs 0.154). On the small dataset it is the stronger of the two neighborhood methods on recall and NDCG.
+
+\subsection{Item-Based Collaborative Filtering}
+\subsubsection{Method}
+Movies are compared with adjusted cosine similarity (cosine on user-mean-centered ratings), using the same shrinkage as above. For every movie only its \texttt{k} nearest neighbors are stored; this is computed in chunks so the full movies-by-movies matrix never has to fit in memory. A movie is scored for a user as the damped, similarity-weighted average of the user's own ratings on its neighbors. The similarities are computed once during \texttt{fit}, which makes producing recommendations fast afterwards.
+
+\subsubsection{Evaluation}
+Item-based CF reaches almost the same precision as user-based CF (0.182 at K=10) with slightly lower recall and NDCG (0.155 and 0.242), and it also clearly beats the baseline. It is the model most sensitive to shrinkage: without it, similarities from only a few co-raters are noisy and the results drop sharply (see Section~\ref{sec:cf-tuning-results}).
+
+\subsection{SVD (Latent Factor Model)}
+\subsubsection{Method}
+The user-by-movie rating matrix is factorized with a truncated SVD into \texttt{n\_factors} hidden taste dimensions. A user's score for a movie is the reconstructed value from these factors. Missing ratings are treated as 0 (known as PureSVD), which works well for ranking tasks. The factorization uses SciPy's sparse \texttt{svds}, so it also works on large sparse matrices.
+
+\subsubsection{Evaluation}
+On the small dataset SVD is the best model on every metric and every K (Precision@10 0.209, Recall@10 0.203, NDCG@10 0.286); on the large dataset this changes (see Section~\ref{sec:cf-large-eval}). It is also the cheapest model to score once fitted, since a recommendation is a single matrix product.
+
+\subsection{Model Comparison (Small Dataset)}
+Results on the held-out ratings of the small dataset with the default hyperparameters (K = 10):
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\textbf{Model} & \textbf{Precision@10} & \textbf{Recall@10} & \textbf{NDCG@10}\\
+\midrule
+Popularity & 0.118 & 0.104 & 0.154\\
+User-based CF & 0.182 & 0.172 & 0.251\\
+Item-based CF & 0.182 & 0.155 & 0.242\\
+SVD & 0.209 & 0.203 & 0.286\\
+\bottomrule
+\end{tabular}
+\caption{Collaborative filtering chapter: model comparison on the small dataset (K = 10, default hyperparameters).}
+\end{table}
+
+\begin{itemize}[nosep]
+  \item All three CF models beat the popularity baseline by a wide margin, so the personalization works.
+  \item On this dataset SVD is the best model, and the user-based and item-based models are close to each other.
+  \item The ranking of the models is the same at K = 5 and K = 20.
+  \item The ranking is not the same on the large dataset (see Section~\ref{sec:cf-large-eval}).
+\end{itemize}
+
+\subsection{Hyperparameter Tuning}
+\label{sec:cf-tuning}
+\subsubsection{Search Grid}
+A grid search tunes the main hyperparameters of the three CF models. To avoid tuning on the test data, the search runs on a validation split taken from the training data only, and the test set is used once at the end. The goal metric is NDCG@10.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lp{10.8cm}r@{}}
+\toprule
+\textbf{Model} & \textbf{Grid} & \textbf{Runs}\\
+\midrule
+User-based CF & \texttt{k} \{20, 50, 100\} x \texttt{shrinkage} \{1, 10, 50\} x \texttt{damping} \{1, 5, 20\} & 27\\
+Item-based CF & \texttt{k} \{20, 50, 100\} x \texttt{shrinkage} \{1, 10, 50\} x \texttt{damping} \{1, 5, 20\} & 27\\
+SVD & \texttt{n\_factors} \{10, 20, 30, 50, 80, 120\} & 6\\
+\textbf{Total} & & \textbf{60}\\
+\bottomrule
+\end{tabular}
+\caption{Collaborative filtering chapter: hyperparameter search grid.}
+\end{table}
+
+To keep the search fast, a model is only refitted when a parameter changes the fit itself (\texttt{k} and \texttt{shrinkage} for item-based, \texttt{n\_factors} for SVD). The other parameters are applied at scoring time.
+
+\subsubsection{Results}
+\label{sec:cf-tuning-results}
+Best hyperparameters found on the validation split:
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Model} & \textbf{Best hyperparameters}\\
+\midrule
+User-based CF & \texttt{k = 50}, \texttt{shrinkage = 50}, \texttt{damping = 1}\\
+Item-based CF & \texttt{k = 50}, \texttt{shrinkage = 10}, \texttt{damping = 1}\\
+SVD & \texttt{n\_factors = 50}\\
+\bottomrule
+\end{tabular}
+\caption{Collaborative filtering chapter: best hyperparameters on the validation split.}
+\end{table}
+
+Two patterns stand out. Shrinkage matters most for item-based CF: with \texttt{shrinkage = 1} the validation NDCG@10 was about 0.11 to 0.12, against about 0.15 with 10 or 50. For SVD, too many factors hurt: 120 factors scored clearly below 50, a sign of overfitting.
+
+Refitting with the best values and evaluating on the test set (K = 10, NDCG@10 shown):
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Model} & \textbf{Default} & \textbf{Tuned}\\
+\midrule
+User-based CF & 0.251 & 0.258\\
+Item-based CF & 0.242 & 0.241\\
+SVD & 0.286 & 0.282\\
+\bottomrule
+\end{tabular}
+\caption{Collaborative filtering chapter: NDCG@10 with default and tuned hyperparameters on the small dataset.}
+\end{table}
+
+Tuning gave a small gain for user-based CF, while item-based CF and SVD stayed essentially unchanged (differences below 0.01). The default settings were already close to the optimum, and the validation split trains on less data than the final models, so the best values can shift slightly. The model ranking does not change.
+
+\subsection{Demo}
+\subsubsection{Setup on the Large Dataset}
+The demo runs the same pipeline on the large \texttt{ratings.csv}. Movies with fewer than 20 ratings are removed to keep the item-item step light, and evaluation uses a random sample of 1{,}000 users to stay fast. The four models are fitted with the tuned hyperparameters from Section~\ref{sec:cf-tuning} (found on the small dataset, not re-tuned on the large one). Movie titles come from \texttt{movies\_metadata.csv}; since its \texttt{id} is the TMDB id and not the ratings' \texttt{movieId}, the two are joined through \texttt{links.csv}.
+
+\subsubsection{Evaluation on the Large Dataset}
+\label{sec:cf-large-eval}
+Results on the sampled test users of the large dataset (K = 10):
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\textbf{Model} & \textbf{Precision@10} & \textbf{Recall@10} & \textbf{NDCG@10}\\
+\midrule
+Popularity & 0.088 & 0.097 & 0.125\\
+User-based CF & 0.163 & 0.219 & 0.250\\
+Item-based CF & 0.153 & 0.170 & 0.219\\
+SVD & 0.165 & 0.184 & 0.237\\
+\bottomrule
+\end{tabular}
+\caption{Collaborative filtering chapter: evaluation on the large dataset (K = 10, 1{,}000 sampled users).}
+\end{table}
+
+\begin{itemize}[nosep]
+  \item \textbf{User-based CF is the best model overall.} It has the highest Recall and NDCG at every K (for example Recall@20 is 0.305, against 0.263 for SVD). SVD is only marginally ahead on Precision (0.1645 vs 0.1630 at K = 10); with 1{,}000 sampled users this gap is probably within noise.
+  \item \textbf{Item-based CF is the weakest CF model,} but it still clearly beats the baseline (NDCG@10 0.219 vs 0.125).
+  \item \textbf{All CF models roughly double the baseline:} Precision@10 is about 0.16 for user-based CF and SVD against 0.088 for popularity.
+  \item The same ordering holds at K = 5 and K = 20.
+\end{itemize}
+
+The ranking differs from the small dataset, where SVD was clearly the best. A plausible reason is that the hyperparameters were tuned on the small dataset: a much larger user and movie base can support more latent factors than \texttt{n\_factors = 50}, and user-based CF benefits from having many more candidate neighbors. This was not tested; re-running the grid search on the large dataset (using a sampled validation set) would show whether SVD closes the gap.
+
+\subsubsection{From 3 Favourite Movies to 5 Recommendations}
+The demo lets a new user, who is not in the dataset, type 3 favourite movies. A partial title is enough, and an ambiguous title shows a short list to choose from. The favourites are treated as 5-star ratings and each model scores all movies from them:
+\begin{itemize}[nosep]
+  \item \textbf{User-based:} finds the users who rated these movies highly and recommends what they liked.
+  \item \textbf{Item-based:} recommends the movies most similar to the favourites.
+  \item \textbf{SVD:} projects the favourites onto the learned taste factors.
+\end{itemize}
+The favourites themselves are excluded, and the top 5 movies are returned.
+
+User-based CF was chosen as the default demo model. It is the best model on the large dataset (Section~\ref{sec:cf-large-eval}). In addition, in a quick check on the small dataset, where 3 liked movies per user were used to recover other movies they liked, user-based CF and SVD beat the popularity baseline, while item-based CF did not: with only three seed movies it has too few candidates to rank. The notebook also prints the same 5-movie request for all four models side by side, and the main model can be changed with one variable.
 
 %%%%%%%%%%%%%%%%%%%% 4 DESIGN %%%%%%%%%%%%%%%%%%%%
 \section{Experimental design}
@@ -321,6 +514,52 @@ Table~\ref{tab:benchC2} shows the effect of the training-set size in this protoc
 \label{tab:benchC2}
 \end{table}
 
+\section{Neural collaborative filtering on \texttt{ratings\_small}}\label{sec:ncf-results}
+The NCF models of Section~\ref{sec:ncf} were trained and evaluated on \texttt{ratings\_small} with the per-user temporal 80/20 split (71\,758 training ratings, 671 test users).
+
+\begin{table}[H]
+\centering\tabsize
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+\textbf{Method} & \textbf{RMSE} & \textbf{MAE} & \textbf{P@10} & \textbf{R@10} & \textbf{NDCG@10} & \textbf{NDCG@10\_rel4} & \textbf{Train (s)}\\
+\midrule
+GlobalMean & 1.0528 & 0.8356 & & & & & 0.0003\\
+UserItemBias & 0.9049 & 0.6899 & & & & & 0.0055\\
+SVD & 0.9179 & 0.7031 & & & & & 23.2165\\
+NCF & 0.8851 & 0.6732 & & & & & 0.8072\\
+\midrule
+Popular & & & 0.0365 & 0.0461 & 0.0446 & 0.0493 & 0.0019\\
+ALS & & & 0.0537 & 0.0698 & 0.0645 & 0.0651 & 0.4559\\
+UserKNN\_topk & & & 0.0595 & 0.0751 & 0.0710 & 0.0788 & 0.0349\\
+ContentTFIDF & & & 0.0186 & 0.0212 & 0.0231 & 0.0246 & 3.6959\\
+NCF\_topk & & & 0.0601 & 0.0746 & 0.0716 & 0.0757 & 5.3553\\
+\bottomrule
+\end{tabular}
+\caption{Exp1 on \texttt{ratings\_small}, per-user temporal split (from \texttt{results/exp1\_results.csv}).}
+\label{tab:ncf-exp1}
+\end{table}
+
+NCF has the lowest rating error (RMSE 0.8851, MAE 0.6732), ahead of UserItemBias (0.9049) and SVD (0.9179). NCF\_topk reaches NDCG@10 0.0716, close to UserKNN\_topk (0.0710) and above ALS (0.0645) and Popular (0.0446); with ratings $\geq 4$ as relevant, NCF\_topk has NDCG@10 0.0757, against 0.0788 for UserKNN\_topk.
+
+\begin{table}[H]
+\centering\tabsize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}rrrrrrrr@{}}
+\toprule
+\textbf{Train \%} & \textbf{NCF RMSE} & \textbf{NCF MAE} & \textbf{SVD RMSE} & \textbf{UserItemBias RMSE} & \textbf{NCF\_topk NDCG@10} & \textbf{NCF\_topk P@10} & \textbf{UserKNN\_topk NDCG@10}\\
+\midrule
+10\% & 1.0453 & 0.8282 & 1.0355 & 1.0345 & 0.0256 & 0.0219 & 0.0156\\
+25\% & 1.0166 & 0.7841 & 1.0096 & 1.0025 & 0.0268 & 0.0232 & 0.0270\\
+50\% & 0.9559 & 0.7330 & 0.9680 & 0.9563 & 0.0399 & 0.0352 & 0.0352\\
+100\% & 0.8851 & 0.6732 & 0.9179 & 0.9049 & 0.0716 & 0.0601 & 0.0710\\
+\bottomrule
+\end{tabular}}
+\caption{Exp2 on \texttt{ratings\_small}: training on 10\%, 25\%, 50\% and 100\% of the training data (from \texttt{results/exp2\_results.csv}).}
+\label{tab:ncf-exp2}
+\end{table}
+
+In Exp2 on \texttt{ratings\_small}, NCF's RMSE improves from 1.0453 at 10\% of the training data to 0.8851 at 100\%; it is slightly worse than SVD and UserItemBias at 10\% and 25\%, and best from 50\% on. NCF\_topk's NDCG@10 grows from 0.0256 (10\%) to 0.0716 (100\%).
+
 %%%%%%%%%%%%%%%%%%%% 8 DISCUSSION %%%%%%%%%%%%%%%%%%%%
 \section{Discussion and conclusion}
 \paragraph{Answers to the proposal's questions.} (i) \emph{Which method is best?} For predicting ratings, biased MF (RMSE 0.8044 on the temporal split). For Top-K, EASE in both protocols, then ALS and item-kNN; matrix factorization is the best \emph{rating} model but not automatically the best \emph{ranking} model. (ii) \emph{Behaviour versus content data:} in our experiments behaviour data (who watched what) is much more useful than movie text: Content TF-IDF is well below Popular on both protocols. (iii) \emph{More or less data (Exp2):} rating accuracy improves steadily with data; ranking quality is highly sensitive to the recency of the data; training time grows about linearly.
@@ -330,7 +569,7 @@ Table~\ref{tab:benchC2} shows the effect of the training-set size in this protoc
   \item Single run with a fixed seed; no confidence intervals. Top-K metrics use 10\,000 sampled users (9\,986 in the strong protocol), so differences in the third decimal between close methods (e.g.\ the two item-kNN variants) should not be over-interpreted.
   \item Absolute temporal Top-K numbers are very low by construction (Section~\ref{sec:exp1-temporal}); strong-generalization numbers use a smaller vocabulary (11\,210 movies instead of 16\,705) and a random split of each user's items, so numbers from the two protocols must not be compared with each other.
   \item Comparisons with published results are indicative only because of different datasets and tuning effort.
-  \item NCF, hybrid models and user-kNN on the full data were not done; the content model uses only TF-IDF and is not combined with collaborative signals.
+  \item NCF was run only on \texttt{ratings\_small}, not on the full data; hybrid models and user-kNN on the full data were not done; the content model uses only TF-IDF and is not combined with collaborative signals.
 \end{itemize}
 
 \paragraph{Possible future work.} A hybrid that uses content only for cold-start movies; Mult-VAE/RecVAE-style models; more careful tuning of iALS; and a user study of recommendation quality beyond accuracy.
@@ -345,6 +584,7 @@ Table~\ref{tab:benchC2} shows the effect of the training-set size in this protoc
 \bibitem{tiep2017} Vũ Hữu Tiệp. Bài 24: Neighborhood-Based Collaborative Filtering. \emph{Machine Learning cơ bản}, 2017. \url{https://machinelearningcoban.com/2017/05/24/collaborativefiltering/}
 \bibitem{viblo} Viblo. Tìm hiểu về Content-based Filtering – Phương pháp gợi ý dựa theo nội dung (Phần 1). \url{https://viblo.asia/p/tim-hieu-ve-content-based-filtering-phuong-phap-goi-y-dua-theo-noi-dung-phan-1-V3m5WGBg5O7}
 \bibitem{afsar2021} M. M. Afsar, T. Crump, B. Far. Reinforcement Learning based Recommender Systems: A Survey. arXiv:2101.06286, 2021.
+\bibitem{he2017} X. He, L. Liao, H. Zhang, L. Nie, X. Hu, T.-S. Chua. Neural Collaborative Filtering. \emph{WWW}, 2017.
 \bibitem{d2l} A. Zhang, Z. C. Lipton, M. Li, A. J. Smola. \emph{Dive into Deep Learning}, chapter “Recommender Systems”. \url{https://www.d2l.ai/chapter_recommender-systems/index.html}
 \bibitem{banik} R. Banik. The Movies Dataset (and the accompanying notebook “Movie Recommender Systems”). Kaggle. \url{https://www.kaggle.com/datasets/rounakbanik/the-movies-dataset}, \url{https://www.kaggle.com/code/rounakbanik/movie-recommender-systems}
 \bibitem{koren2009} Y. Koren, R. Bell, C. Volinsky. Matrix Factorization Techniques for Recommender Systems. \emph{IEEE Computer} 42(8):30–37, 2009.
