@@ -1,0 +1,89 @@
+[      0s | rss    120 MB | peak    123 MB] benchmarks parts=['a', 'b', 'c'] threads=4 cached-params=yes
+[      0s | rss    141 MB | peak    144 MB] [a] ratings_small: 100,004 ratings, 671 users, 9066 movies, random 5-fold CV
+[      0s | rss    203 MB | peak    208 MB] [a] fold 1/5 done
+[      1s | rss    203 MB | peak    208 MB] [a] fold 2/5 done
+[      1s | rss    211 MB | peak    216 MB] [a] fold 3/5 done
+[      1s | rss    211 MB | peak    216 MB] [a] fold 4/5 done
+[      1s | rss    211 MB | peak    216 MB] [a] fold 5/5 done
+[      1s | rss    211 MB | peak    216 MB] [a] wrote bench_a_ratings_small_cv.md
+# Benchmark A — ratings_small, random 5-fold CV
+
+| method | RMSE (mean) | RMSE (std) | MAE (mean) | MAE (std) |
+| --- | --- | --- | --- | --- |
+| GlobalMean | 1.0581 | 0.0066 | 0.8498 | 0.0054 |
+| UserItemBias | 0.8985 | 0.0050 | 0.6886 | 0.0033 |
+| SVD (ours, numba; Surprise-default settings) | 0.8976 | 0.0035 | 0.6908 | 0.0024 |
+| PUBLISHED: Surprise SVD, rounakbanik Kaggle notebook (ratings_small, 5-fold) | 0.8963 |  |  |  |
+| PUBLISHED: Surprise SVD, ibtesama Kaggle notebook (ratings_small, 5-fold) | 0.8976 |  |  |  |
+
+Same data file as the notebooks (`ratings_small.csv`, 100,004 ratings), random 5-fold CV. Published values are copied from the notebooks' printed output (sources: https://www.kaggle.com/code/rounakbanik/movie-recommender-systems and the ibtesama notebook); they use the Surprise library's own folds, ours use a seeded random 5-fold split, so equal numbers are not expected to the last digit.
+
+scikit-surprise is not installed here; Surprise rows skipped (pip install scikit-surprise).
+
+[      1s | rss    211 MB | peak    216 MB] part a finished in 1s
+[      6s | rss    544 MB | peak   1365 MB] [b] full ratings: 26,024,289 ratings, 270,896 users, 45,115 movies; random 90:10 split (no filtering)
+[     14s | rss   1093 MB | peak   1365 MB]     SVD epoch 1/20 train RMSE 0.9087 (lr 0.0070)
+[     40s | rss    948 MB | peak   1365 MB]     SVD epoch 6/20 train RMSE 0.7926 (lr 0.0049)
+[     68s | rss    478 MB | peak   1365 MB]     SVD epoch 11/20 train RMSE 0.7353 (lr 0.0034)
+[     97s | rss    512 MB | peak   1365 MB]     SVD epoch 16/20 train RMSE 0.7025 (lr 0.0024)
+[    118s | rss    512 MB | peak   1365 MB]     SVD epoch 20/20 train RMSE 0.6857 (lr 0.0018)
+[    119s | rss    882 MB | peak   1759 MB] [b] SVD 64: RMSE 0.7877
+[    128s | rss   1221 MB | peak   1759 MB]     SVD epoch 1/20 train RMSE 0.9098 (lr 0.0070)
+[    171s | rss   1024 MB | peak   1759 MB]     SVD epoch 6/20 train RMSE 0.8031 (lr 0.0049)
+[    216s | rss    793 MB | peak   1759 MB]     SVD epoch 11/20 train RMSE 0.7521 (lr 0.0034)
+[    261s | rss    793 MB | peak   1759 MB]     SVD epoch 16/20 train RMSE 0.7210 (lr 0.0024)
+[    299s | rss    596 MB | peak   1759 MB]     SVD epoch 20/20 train RMSE 0.7042 (lr 0.0018)
+[    301s | rss    720 MB | peak   2573 MB] [b] SVD 128: RMSE 0.7888
+[    314s | rss   1071 MB | peak   2573 MB] [b] scaling 10%: bias RMSE 0.9033, SVD64 RMSE 0.9101 (12s)
+[    342s | rss   1219 MB | peak   2573 MB] [b] scaling 25%: bias RMSE 0.8938, SVD64 RMSE 0.8781 (27s)
+[    409s | rss    671 MB | peak   2573 MB] [b] scaling 50%: bias RMSE 0.8890, SVD64 RMSE 0.8322 (65s)
+[    520s | rss    837 MB | peak   2573 MB] [b] scaling 100%: bias RMSE 0.8860, SVD64 RMSE 0.7877 (109s)
+[    520s | rss    910 MB | peak   2573 MB] [b] wrote bench_b_random_split_rmse.md
+# Benchmark B — full ratings, random 90:10 split, RMSE
+
+| method | RMSE | MAE | train s | dataset |
+| --- | --- | --- | --- | --- |
+| GlobalMean | 1.0651 | 0.8467 |  | ours (~26M ML) |
+| UserItemBias | 0.8860 | 0.6773 | 1.0000 | ours (~26M ML) |
+| SVD / biased MF (numba SGD), 64 factors, reg 0.01 | 0.7877 | 0.5962 | 110.6000 | ours (~26M ML) |
+| SVD / biased MF (numba SGD), 128 factors, reg 0.02 | 0.7888 | 0.5985 | 181.8000 | ours (~26M ML) |
+| PUBLISHED: SGD MF (Rendle et al. 2019, ML-10M, 90:10) | 0.7720 |  |  | ML-10M |
+| PUBLISHED: Bayesian MF (Rendle et al. 2019, ML-10M, 90:10) | 0.7633 |  |  | ML-10M |
+| PUBLISHED: best result reported there (ML-10M, 90:10) | 0.7485 |  |  | ML-10M |
+
+Ours: 26,024,289 ratings, 270,896 users, 45,115 movies, all of them (no filtering), random 90:10 split, seed 42; regularization picked on a 5% validation slice of the training part.
+Published: Rendle et al., 'On the Difficulty of Evaluating Baselines' (https://arxiv.org/abs/1905.01395) on MovieLens 10M with the same random 90:10 protocol. **Different dataset** (ML-10M has 10M ratings, ours ~26M with more sparse users/items), so the comparison is indicative only; their baselines were also tuned far more heavily than our short grid.
+
+[    520s | rss    689 MB | peak   2573 MB] part b finished in 519s
+[    524s | rss   1174 MB | peak   2573 MB] [c] positives(>=4): 12,783,394 interactions, 224,147 users (>=5 positives), 11,210 items in vocab; train/val/test users 204,147/10,000/10,000
+[    526s | rss   1325 MB | peak   2573 MB] [c] train nnz 11,638,846; val users 10,000 (held-out items avg 11.0); test 10,000
+[    526s | rss   1326 MB | peak   2573 MB] [c] Popular {'Recall@20': 0.15723663117350192, 'Recall@50': 0.2317991404757148, 'P@5': 0.09240937312237132, 'R@5': 0.057568970906248275, 'NDCG@5': 0.11061909586793348, 'P@10': 0.07559583416783498, 'R@10': 0.09009967438585913, 'NDCG@10': 0.11051003570401008, 'P@20': 0.06084017624674544, 'R@20': 0.14349529694441251, 'NDCG@20': 0.11991854910667903, 'n_eval_users': 9986, 'NDCG@100': 0.1670651815554655}
+[    559s | rss   1435 MB | peak   2573 MB]     gram: 204,137 light users in 80 chunks, 8 heavy users dense
+[    559s | rss   1335 MB | peak   2573 MB] [c] gram 33s
+[    576s | rss    798 MB | peak   2573 MB] [c] EASE {'Recall@20': 0.381193510796596, 'Recall@50': 0.5026619234237795, 'P@5': 0.238614059683557, 'R@5': 0.17032390378258885, 'NDCG@5': 0.29567880033959293, 'P@10': 0.18829361105547768, 'R@10': 0.2510218886615824, 'NDCG@10': 0.29303957603096065, 'P@20': 0.14270478670138195, 'R@20': 0.35080441731613615, 'NDCG@20': 0.3063681761817704, 'n_eval_users': 9986, 'NDCG@100': 0.3759163191237769}
+[    870s | rss    418 MB | peak   2573 MB] [c] scaling {'frac': '10%', 'train_users': 20414, 'nnz': 1150793, 'Popular': 0.1666331314329655, 'ALS_s': 21.4, 'ALS': 0.3332596774848183, 'EASE_s': 14.6, 'EASE': 0.35507678140795806}
+[    949s | rss    587 MB | peak   2573 MB] [c] scaling {'frac': '25%', 'train_users': 51036, 'nnz': 2921568, 'Popular': 0.16683365418742369, 'ALS_s': 54.6, 'ALS': 0.33793185689451016, 'EASE_s': 14.7, 'EASE': 0.36574945696782757}
+[   1081s | rss    661 MB | peak   2573 MB] [c] scaling {'frac': '50%', 'train_users': 102073, 'nnz': 5823980, 'Popular': 0.16703392112950066, 'ALS_s': 101.1, 'ALS': 0.3414877605010695, 'EASE_s': 22.9, 'EASE': 0.37195172301035717}
+[   1323s | rss    978 MB | peak   2573 MB] [c] scaling {'frac': '100%', 'train_users': 204147, 'nnz': 11638846, 'Popular': 0.1670651815554655, 'ALS_s': 202.5, 'ALS': 0.34087199887960323, 'EASE_s': 32.1, 'EASE': 0.3759163191237769}
+[   1323s | rss    979 MB | peak   2573 MB] [c] wrote bench_c_strong_generalization.md
+# Benchmark C — strong-generalization Top-K (Liang et al. 2018 / Steck 2019 protocol)
+
+| method | Recall@20 | Recall@50 | NDCG@100 |
+| --- | --- | --- | --- |
+| Popular | 0.1572 | 0.2318 | 0.1671 |
+| ItemKNN (cosine, all items) | 0.2791 | 0.3775 | 0.2813 |
+| EASE (lambda=1000.0) | 0.3812 | 0.5027 | 0.3759 |
+| ALS / iALS (implicit, f=128, alpha=20.0, reg=1.0) | 0.3515 | 0.4870 | 0.3409 |
+| Content TF-IDF (genres, overview, keywords, cast, director) | 0.0501 | 0.0720 | 0.0573 |
+| PUBLISHED Popularity (EASE/Mult-VAE protocol, ML-20M) | 0.1620 |  | 0.1910 |
+| PUBLISHED EASE (Steck 2019, ML-20M) | 0.3910 | 0.5210 | 0.4200 |
+| PUBLISHED Mult-VAE^PR (Liang 2018, ML-20M) | 0.3950 | 0.5370 | 0.4260 |
+| PUBLISHED tuned iALS (Rendle et al. 2021, ML-20M) | 0.3950 |  | 0.4250 |
+| PUBLISHED RecVAE (Shenbin 2020, ML-20M) | 0.4140 | 0.5530 | 0.4420 |
+
+**Ours** (full `ratings.csv`, MovieLens-derived): ratings >= 4 binarized, users with >= 5 positives (224,147 users), 10,000 validation + 10,000 test users held out (never seen in training); each held-out user's items are split 80% fold-in / 20% target at random; items already in the fold-in are not recommended; item vocabulary = 11,210 items with >= 20 positives among training users (capped at 17,000 so the EASE Gram matrix fits in RAM). Recall@k is normalized by min(k, |target|) and NDCG@100 uses the ideal DCG of min(100, |target|) items, as in Liang et al. Hyper-parameters tuned on the validation users (see results/tuned_params_bench.json): {"itemknn_k": null, "ease_lambda": 1000.0, "als": {"factors": 128, "alpha": 20.0, "reg": 1.0, "iterations": 15}}.
+
+**Published** rows are the numbers reported on **MovieLens-20M** (136k train users, 10k+10k held-out users, ~20k items) in: EASE https://arxiv.org/abs/1905.03375; Mult-VAE https://arxiv.org/abs/1802.05814; iALS https://arxiv.org/abs/2110.14037; RecVAE https://arxiv.org/abs/1912.11160. Popularity is quoted from the same tables. **The datasets differ** (our file is a ~26M-rating MovieLens-derived dump with more, sparser users and items), so only the ordering of methods and rough magnitudes are comparable, not exact values. Mult-VAE and RecVAE are listed as published references only; we did not train them.
+
+[   1323s | rss    556 MB | peak   2573 MB] part c finished in 803s
+[   1323s | rss    556 MB | peak   2573 MB] benchmarks done, peak RSS 2573 MB; results in /Users/cubo/movie-recommendation-system/results/bench

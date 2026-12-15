@@ -1,0 +1,10 @@
+{
+  "GlobalMean": 0.0,
+  "UserItemBias": 0.0,
+  "Popular": 0.0,
+  "ALS": 3.0,
+  "SVD": 3.8,
+  "SVD_topk": 3.8,
+  "ItemKNN_topk": 1.0,
+  "ContentTFIDF": 0.8
+}

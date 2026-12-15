@@ -1,0 +1,23 @@
+{
+  "peak_rss_mb": 799,
+  "wall_seconds": 34,
+  "platform": "Linux-6.12.115+-x86_64-with-glibc2.41",
+  "threads": 4,
+  "args": {
+    "exp": "both",
+    "raw_dir": "/workspace/movie-recommendation-system/data/raw",
+    "out": "results/full_sample",
+    "threads": 4,
+    "min_user": 20,
+    "min_item": 20,
+    "topk_users": 10000,
+    "knn_items": 5000,
+    "svd_epochs": 20,
+    "user_frac": 0.1,
+    "max_rows": null,
+    "skip_als": false,
+    "skip_svd": false,
+    "skip_itemknn": false,
+    "skip_content": false
+  }
+}

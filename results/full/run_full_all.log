@@ -1,0 +1,88 @@
+[      0s | rss    121 MB | peak    124 MB] config: {'exp': 'both', 'raw_dir': '/Users/cubo/movie-recommendation-system/data/raw', 'out': '/Users/cubo/movie-recommendation-system/results/full', 'threads': 4, 'min_user': 20, 'min_item': 20, 'topk_users': 10000, 'knn_items': 5000, 'svd_epochs': 20, 'user_frac': None, 'max_rows': None, 'only': 'all', 'exp2_modes': ['first', 'last'], 'skip_ease': False, 'skip_als': False, 'skip_svd': False, 'skip_itemknn': False, 'skip_content': False}
+[      0s | rss    121 MB | peak    124 MB] tuned params (from results/tuned_params.json): {'svd_dim': 64, 'als_dim': 64, 'als_alpha': 12.0, 'als_iters': 20, 'als_reg': 0.08}
+[      0s | rss    121 MB | peak    124 MB] building movie content table (cached after first run)
+[      0s | rss    160 MB | peak    184 MB] content table: 45,463 movies
+[      0s | rss    160 MB | peak    184 MB] loading ratings
+[data 23:53:26] read 26,024,289 rows, kept 26,024,289 (2s)
+[data 23:53:32] after filter (>= 20/user, >= 20/item): 24,709,996 rows, 166,317 users, 16,705 items
+[data 23:53:40] split: train 19,702,542, warm test 5,007,454 rows, 166,317 test users (15s total)
+[     16s | rss   1070 MB | peak   1741 MB] stats: {"raw_rows_read": 26024289, "rows_after_user_sampling": 26024289, "users_after_user_sampling": 270896, "items_after_user_sampling": 45115, "user_frac": null, "max_rows": null, "min_user_ratings": 20, "min_item_ratings": 20, "rows_after_filter": 24709996, "users_after_filter": 166317, "items_after_filter": 16705, "train_rows": 19702542, "test_rows_raw": 5007454, "test_rows_warm": 5007454, "test_rows_dropped_cold_item": 0, "train_users": 166317, "train_items": 16705, "test_users_warm": 166317, "split": "per-user temporal 80%/20%", "topk_eval_users": 10000, "topk_avg_gt_size": 8.7722, "topk_eval_seed": 42, "ground_truth_M": 10}
+[     16s | rss   1070 MB | peak   1741 MB] Exp1: GlobalMean
+[     16s | rss   1113 MB | peak   1741 MB] GlobalMean: RMSE=1.0550, MAE=0.8302 train 0.0s
+[     16s | rss   1114 MB | peak   1741 MB] Exp1: UserItemBias
+[     17s | rss   1121 MB | peak   1741 MB] UserItemBias: RMSE=0.8874, MAE=0.6748 train 0.4s
+[     17s | rss   1121 MB | peak   1741 MB] Exp1: Popular
+[     17s | rss   1130 MB | peak   1741 MB] Popular: Precision@10=0.0386, NDCG@10=0.0459 train 0.1s
+[     17s | rss   1130 MB | peak   1741 MB] Exp1: ALS (implicit) factors=64 alpha=12.0 iters=20
+[    153s | rss    664 MB | peak   1741 MB] ALS: Precision@10=0.0544, NDCG@10=0.0620 train 134.9s
+[    153s | rss    707 MB | peak   1741 MB] Exp1: ALS_tuned {'factors': 64, 'alpha': 0.3, 'reg': 0.1, 'iterations': 15, 'conf': 'rating'}
+[    251s | rss    671 MB | peak   1741 MB] ALS_tuned: Precision@10=0.0690, NDCG@10=0.0793 train 97.9s
+[    251s | rss    716 MB | peak   1741 MB] Exp1: SVD (biased MF, numba SGD) factors=64 epochs=20
+[    255s | rss    933 MB | peak   1741 MB]     SVD epoch 1/20 train RMSE 0.9009 (lr 0.0070)
+[    272s | rss    660 MB | peak   1741 MB]     SVD epoch 6/20 train RMSE 0.8077 (lr 0.0049)
+[    289s | rss    656 MB | peak   1741 MB]     SVD epoch 11/20 train RMSE 0.7623 (lr 0.0034)
+[    305s | rss    655 MB | peak   1741 MB]     SVD epoch 16/20 train RMSE 0.7364 (lr 0.0024)
+[    319s | rss    643 MB | peak   1741 MB]     SVD epoch 20/20 train RMSE 0.7228 (lr 0.0018)
+[    319s | rss    516 MB | peak   1741 MB] SVD: RMSE=0.8044, MAE=0.6071 train 67.4s
+[    322s | rss    783 MB | peak   1741 MB] SVD_topk: Precision@10=0.0117, NDCG@10=0.0140 train 67.4s
+[    324s | rss    788 MB | peak   1741 MB] SVD_topk_filtered: Precision@10=0.0404, NDCG@10=0.0490 train 67.4s
+[    324s | rss    845 MB | peak   1741 MB] Exp1: EASE lambda=1000.0 (Gram of binarized train, 16,705 items)
+[    413s | rss   1530 MB | peak   2377 MB]     gram: 166,140 light users in 241 chunks, 177 heavy users dense
+[    413s | rss   1528 MB | peak   2377 MB]   gram done; inverting
+[    441s | rss   1595 MB | peak   2377 MB] EASE: Precision@10=0.0717, NDCG@10=0.0835 train 108.1s
+[    441s | rss    570 MB | peak   2377 MB] Exp1: ItemKNN_all (all 16,705 items, k_neighbors=None)
+[    535s | rss   1740 MB | peak   2377 MB]     gram: 166,140 light users in 241 chunks, 177 heavy users dense
+[    544s | rss   1660 MB | peak   2377 MB] ItemKNN_all_topk: Precision@10=0.0626, NDCG@10=0.0753 train 94.6s
+[    544s | rss    634 MB | peak   2377 MB] Exp1: ItemKNN restricted to top 5000 popular items
+[    551s | rss    974 MB | peak   2377 MB] ItemKNN_topk: Precision@10=0.0626, NDCG@10=0.0751 train 5.7s
+[    551s | rss    970 MB | peak   2377 MB] Exp1: Content TF-IDF
+[    564s | rss   1082 MB | peak   2377 MB] ContentTFIDF: Precision@10=0.0111, NDCG@10=0.0140 train 1.6s
+[    565s | rss   1307 MB | peak   2377 MB] Exp2 [first] fraction 10%: 1,896,000 train rows
+[    565s | rss   1383 MB | peak   2377 MB]   UserItemBias: RMSE=0.9737 train 0.0s
+[    565s | rss   1384 MB | peak   2377 MB]   Popular: NDCG@10=0.0261 train 0.0s
+[    595s | rss   1187 MB | peak   2377 MB]   ALS: NDCG@10=0.0133 train 29.9s
+[    620s | rss   1052 MB | peak   2377 MB]   ALS_tuned: NDCG@10=0.0141 train 24.6s
+[    627s | rss    847 MB | peak   2377 MB]   SVD: RMSE=0.9508 train 6.1s
+[    628s | rss    980 MB | peak   2377 MB] Exp2 [first] fraction 25%: 4,878,279 train rows
+[    628s | rss   1015 MB | peak   2377 MB]   UserItemBias: RMSE=0.9430 train 0.1s
+[    628s | rss   1016 MB | peak   2377 MB]   Popular: NDCG@10=0.0294 train 0.0s
+[    684s | rss    720 MB | peak   2377 MB]   ALS: NDCG@10=0.0183 train 55.7s
+[    725s | rss    358 MB | peak   2377 MB]   ALS_tuned: NDCG@10=0.0209 train 40.2s
+[    743s | rss    448 MB | peak   2377 MB]   SVD: RMSE=0.9122 train 17.6s
+[    744s | rss   1045 MB | peak   2377 MB] Exp2 [first] fraction 50%: 9,819,324 train rows
+[    744s | rss   1151 MB | peak   2377 MB]   UserItemBias: RMSE=0.9179 train 0.2s
+[    745s | rss   1156 MB | peak   2377 MB]   Popular: NDCG@10=0.0353 train 0.0s
+[    843s | rss    459 MB | peak   2377 MB]   ALS: NDCG@10=0.0261 train 97.1s
+[    919s | rss    467 MB | peak   2377 MB]   ALS_tuned: NDCG@10=0.0291 train 75.6s
+[    963s | rss    537 MB | peak   2377 MB]   SVD: RMSE=0.8659 train 43.6s
+[    963s | rss    634 MB | peak   2377 MB] Exp2 [first] fraction 100%: 19,702,542 train rows
+[    964s | rss    873 MB | peak   2377 MB]   UserItemBias: RMSE=0.8874 train 0.5s
+[    964s | rss    945 MB | peak   2377 MB]   Popular: NDCG@10=0.0459 train 0.1s
+[   1142s | rss    717 MB | peak   2377 MB]   ALS: NDCG@10=0.0620 train 176.9s
+[   1303s | rss    617 MB | peak   2377 MB]   ALS_tuned: NDCG@10=0.0793 train 160.5s
+[   1402s | rss    511 MB | peak   2377 MB]   SVD: RMSE=0.8044 train 98.3s
+[   1404s | rss    767 MB | peak   2377 MB] Exp2 [last] fraction 10%: 1,896,000 train rows
+[   1404s | rss    805 MB | peak   2377 MB]   UserItemBias: RMSE=0.9015 train 0.0s
+[   1404s | rss    810 MB | peak   2377 MB]   Popular: NDCG@10=0.0306 train 0.0s
+[   1444s | rss    267 MB | peak   2377 MB]   ALS: NDCG@10=0.0800 train 39.5s
+[   1475s | rss    370 MB | peak   2377 MB]   ALS_tuned: NDCG@10=0.0702 train 29.7s
+[   1484s | rss    456 MB | peak   2377 MB]   SVD: RMSE=0.8846 train 8.5s
+[   1485s | rss   1021 MB | peak   2377 MB] Exp2 [last] fraction 25%: 4,878,279 train rows
+[   1485s | rss   1075 MB | peak   2377 MB]   UserItemBias: RMSE=0.8941 train 0.1s
+[   1485s | rss   1085 MB | peak   2377 MB]   Popular: NDCG@10=0.0329 train 0.0s
+[   1551s | rss    936 MB | peak   2377 MB]   ALS: NDCG@10=0.0732 train 65.1s
+[   1600s | rss    547 MB | peak   2377 MB]   ALS_tuned: NDCG@10=0.0780 train 48.3s
+[   1624s | rss    360 MB | peak   2377 MB]   SVD: RMSE=0.8635 train 23.4s
+[   1625s | rss   1024 MB | peak   2377 MB] Exp2 [last] fraction 50%: 9,819,324 train rows
+[   1625s | rss   1123 MB | peak   2377 MB]   UserItemBias: RMSE=0.8912 train 0.2s
+[   1626s | rss   1128 MB | peak   2377 MB]   Popular: NDCG@10=0.0368 train 0.0s
+[   1735s | rss    438 MB | peak   2377 MB]   ALS: NDCG@10=0.0608 train 108.4s
+[   1815s | rss    490 MB | peak   2377 MB]   ALS_tuned: NDCG@10=0.0702 train 79.6s
+[   1860s | rss    418 MB | peak   2377 MB]   SVD: RMSE=0.8333 train 44.3s
+[   1861s | rss    546 MB | peak   2377 MB] Exp2 [last] fraction 100%: 19,702,542 train rows
+[   1861s | rss    546 MB | peak   2377 MB]   UserItemBias: RMSE=0.8874 train 0.5s
+[   1861s | rss    546 MB | peak   2377 MB]   Popular: NDCG@10=0.0459 train 0.1s
+[   1861s | rss    547 MB | peak   2377 MB]   ALS: NDCG@10=0.0620 train 176.9s
+[   1861s | rss    547 MB | peak   2377 MB]   ALS_tuned: NDCG@10=0.0793 train 160.5s
+[   1861s | rss    547 MB | peak   2377 MB]   SVD: RMSE=0.8044 train 98.3s
+[   1861s | rss    554 MB | peak   2377 MB] DONE. peak RSS 2377 MB, wall 1861s. Results in /Users/cubo/movie-recommendation-system/results/full

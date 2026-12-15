@@ -1,0 +1,15 @@
+\begin{tabular}{lr}
+\toprule
+Method & Train time (s) \\
+\midrule
+UserItemBias & 0.4 \\
+Popular & 0.1 \\
+ALS (ratings\_small params) & 134.9 \\
+ALS (tuned) & 97.9 \\
+SVD (rating; same model gives SVD top-K) & 67.4 \\
+EASE & 108.1 \\
+Item-kNN (top-5000) & 5.7 \\
+Item-kNN (all items) & 94.6 \\
+Content TF-IDF & 1.6 \\
+\bottomrule
+\end{tabular}

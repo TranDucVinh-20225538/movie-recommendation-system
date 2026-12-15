@@ -1,0 +1,29 @@
+{
+  "peak_rss_mb": 2377,
+  "wall_seconds": 1861,
+  "platform": "macOS-26.2-arm64-arm-64bit",
+  "threads": 4,
+  "args": {
+    "exp": "both",
+    "raw_dir": "/Users/cubo/movie-recommendation-system/data/raw",
+    "out": "/Users/cubo/movie-recommendation-system/results/full",
+    "threads": 4,
+    "min_user": 20,
+    "min_item": 20,
+    "topk_users": 10000,
+    "knn_items": 5000,
+    "svd_epochs": 20,
+    "user_frac": null,
+    "max_rows": null,
+    "only": "all",
+    "exp2_modes": [
+      "first",
+      "last"
+    ],
+    "skip_ease": false,
+    "skip_als": false,
+    "skip_svd": false,
+    "skip_itemknn": false,
+    "skip_content": false
+  }
+}

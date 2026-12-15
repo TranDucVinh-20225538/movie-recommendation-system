@@ -1,0 +1,14 @@
+{
+  "GlobalMean": 0.0,
+  "UserItemBias": 0.4,
+  "Popular": 0.1,
+  "ALS": 134.9,
+  "ALS_tuned": 97.9,
+  "SVD": 67.4,
+  "SVD_topk": 67.4,
+  "SVD_topk_filtered": 67.4,
+  "EASE": 108.1,
+  "ItemKNN_all_topk": 94.6,
+  "ItemKNN_topk": 5.7,
+  "ContentTFIDF": 1.6
+}
