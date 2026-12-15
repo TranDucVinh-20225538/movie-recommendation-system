@@ -344,6 +344,15 @@ User-based CF was chosen as the default demo model. It is the best model on the 
 
 %%%%%%%%%%%%%%%%%%%% 4 DESIGN %%%%%%%%%%%%%%%%%%%%
 \section{Experimental design}
+\subsection{Overview and motivation of the two experiments}\label{sec:exp-overview}
+The proposal sets two goals: to compare the recommendation methods with each other, and to see how the results change when there is more or less data. It therefore plans two experiments, and we ran both.
+
+\paragraph{Experiment 1: comparing methods.} Exp1 answers the question \emph{which method works best?} All methods are trained and evaluated on the same data split, so that differences in the scores come from the methods themselves. We compare the baselines (global mean, user/item bias, popularity), neighbourhood collaborative filtering (item-kNN), matrix factorization (biased SVD for ratings, implicit ALS for ranking), EASE and the content-based TF-IDF recommender, together with our additions tuned ALS and popularity-filtered SVD (Section~\ref{sec:exp1}). The neural model NCF / NeuMF, implemented later, was evaluated on \texttt{ratings\_small} (Section~\ref{sec:ncf-results}). Rating prediction is measured with RMSE and MAE on the per-user temporal split; Top-K recommendation is measured with Precision@K, Recall@K and NDCG@K for $K\in\{5,10,20\}$, mainly with the strong-generalization protocol, with the temporal Top-K results reported as well (Section~\ref{sec:exp1-temporal}).
+
+\paragraph{Experiment 2: effect of the training-set size.} Exp2 answers the question \emph{how do the methods behave with less data?} It trains every method on 10\%, 25\%, 50\% and 100\% of the training data while the test set stays fixed, and records both the accuracy and the training time. With 10\% of the history, each user has few ratings, which imitates sparse data and users with little history. Exp2 therefore shows how well each method copes with little data, how its quality scales as more data becomes available, and how its training time grows. Because the split is temporal, we also check whether it matters \emph{which} part of the history is kept, the oldest or the most recent (Section~\ref{sec:exp2}).
+
+\paragraph{Why both.} Exp1 tells us which method is best at one fixed amount of data. Exp2 tells us whether this ranking still holds when data is scarce, whether some methods need much data before they become useful, and what each method costs in training time. The proposal expected, for example, that matrix factorization would be best and that deep learning might be better when there is a lot of data but slower to train; together, the two experiments let us check such expectations. A method that wins Exp1 but degrades quickly in Exp2, or takes much longer to train, would be a weaker choice for a system with little data.
+
 \subsection{Protocols}
 \paragraph{Temporal protocol (rating prediction, temporal Top-K, Exp2).} Per-user 80/20 temporal split as above. RMSE and MAE use all 5\,007\,454 test ratings. For Top-K, 10\,000 users are sampled at random (seed 42); the ground truth of a user is his/her first (up to) $M=10$ test movies in time order (on average 8.77 movies); movies the user has seen in training are never recommended. Metrics are averaged over these 10\,000 users.
 
@@ -364,7 +373,7 @@ Hyper-parameters are tuned only on validation data. For the temporal setting, th
 The complete run was done on one MacBook (Apple ARM chip, 10 cores, 16\,GB RAM, macOS) with 4 threads at low priority (\texttt{nice 10}), one model at a time. Exp1 and Exp2 together took 1\,861\,s wall-clock (about 31 minutes) with a peak resident memory of 2\,377\,MB; the comparison benchmarks (Section~\ref{sec:published}) took 1\,323\,s (about 22 minutes) with a peak of 2\,573\,MB. No cluster or cloud machine was needed.
 
 %%%%%%%%%%%%%%%%%%%% 5 EXP1 %%%%%%%%%%%%%%%%%%%%
-\section{Experiment 1: comparing methods}
+\section{Experiment 1: comparing methods}\label{sec:exp1}
 \subsection{Rating prediction}
 \begin{table}[H]
 \centering\tabsize
