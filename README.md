@@ -16,8 +16,8 @@ This README has **shared setup** plus **four member sections**: Part 1 Baselines
 | Member | Student ID | Contribution |
 |--------|-----------:|--------------|
 | Trần Đức Vinh | 20225538 | Baselines (GlobalMean, UserItemBias, Popular); experiment and report setup (data split, evaluation pipeline, report) |
-| Nguyen Minh Quan | 20225520 | Collaborative filtering (user/item kNN, SVD, ALS, EASE) |
-| Nguyễn Lê Hoàng | 20235499 | Content-based filtering (Content TF-IDF) |
+| Nguyen Minh Quan | 20225520 | Collaborative filtering (user/item kNN, SVD) |
+| Nguyễn Lê Hoàng | 20235499 | Content-based filtering (Content TF-IDF); ALS and EASE |
 | Trịnh Nhật Hưng | 202400107 | Deep learning component (NCF / NeuMF for rating prediction & Top-K on `ratings_small`) |
 
 ---
@@ -209,7 +209,7 @@ Shared work owned by this part: dataset download and preprocessing, the **per-us
 
 **Member:** Nguyen Minh Quan (20225520)
 
-Neighbourhood methods (user-kNN, item-kNN), matrix factorization (SVD, ALS) and EASE.
+Neighbourhood methods (user-kNN, item-kNN) and SVD. ALS and EASE are owned by Nguyễn Lê Hoàng (20235499).
 
 ### Neighbourhood collaborative filtering (kNN)
 
